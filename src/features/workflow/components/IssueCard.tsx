@@ -14,6 +14,7 @@ export interface IssueCardProps {
   assignee: Profile | null | undefined
   draggable?: boolean
   overlay?: boolean
+  onOpen?: (issue: IssueListItem) => void
 }
 
 export const IssueCardView = memo(function IssueCardView({ issue, labels, assignee, overlay, className }: IssueCardProps & { className?: string }) {
@@ -21,7 +22,7 @@ export const IssueCardView = memo(function IssueCardView({ issue, labels, assign
     <div className={cn('rounded-lg border bg-card p-3 text-left shadow-xs', overlay && 'rotate-1 shadow-lg ring-2 ring-primary/40', className)}>
       <div className="mb-1.5 flex items-center justify-between gap-2">
         <Link to={`/issues/${issue.issue_key}`} className="font-mono text-[11px] text-muted-foreground hover:text-primary hover:underline"
-          onPointerDown={(e) => e.stopPropagation()}>
+          onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}>
           {issue.issue_key}
         </Link>
         <SeverityIndicator severity={issue.severity} showLabel={false} />
@@ -52,11 +53,12 @@ export function DraggableIssueCard(props: IssueCardProps) {
       ref={setNodeRef}
       {...listeners}
       {...attributes}
+      onClick={() => props.onOpen?.(props.issue)}
       aria-roledescription="Draggable issue"
       aria-label={`${props.issue.issue_key}: ${props.issue.title}`}
-      className={cn('rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring', props.draggable ? 'cursor-grab active:cursor-grabbing' : 'cursor-default', isDragging && 'opacity-30')}
+      className={cn('rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring', props.draggable ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer', isDragging && 'opacity-30')}
     >
-      <IssueCardView {...props} />
+      <IssueCardView {...props} className="transition-colors hover:border-primary/40" />
     </div>
   )
 }

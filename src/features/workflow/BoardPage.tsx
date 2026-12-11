@@ -4,8 +4,8 @@ import {
 } from '@dnd-kit/core'
 import { useQueryClient } from '@tanstack/react-query'
 import { FolderPlus, KanbanSquare, Plus, Search } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Link, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 import { MultiSelect } from '@/components/common/MultiSelect'
 import { EmptyState, ErrorState } from '@/components/common/States'
@@ -26,13 +26,14 @@ import { qk } from '@/lib/query-keys'
 import { supabase } from '@/lib/supabase'
 import { cn } from '@/lib/utils'
 import type { IssueListItem, Label, Member, WorkflowStage } from '@/types/domain'
+import { IssuePanel } from '@/features/issues/components/IssuePanel'
 import { useOpenCreateIssue } from '@/features/issues/CreateIssueProvider'
 import { useStages, useTransitions } from './api'
 import { DraggableIssueCard, IssueCardView } from './components/IssueCard'
 import { TransitionCommentDialog } from './components/TransitionCommentDialog'
 import { checkTransition, getAllowedTransitions, type TransitionContext } from './rules'
 
-function Column({ stage, issues, labels, members, canDrag, dropState, onQuickCreate }: {
+function Column({ stage, issues, labels, members, canDrag, dropState, onQuickCreate, onOpen }: {
   stage: WorkflowStage
   issues: IssueListItem[]
   labels: Map<string, Label>
@@ -40,6 +41,7 @@ function Column({ stage, issues, labels, members, canDrag, dropState, onQuickCre
   canDrag: (issue: IssueListItem) => boolean
   dropState: 'idle' | 'allowed' | 'blocked'
   onQuickCreate?: () => void
+  onOpen: (issue: IssueListItem) => void
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: stage.id, data: { stage } })
   return (
@@ -68,7 +70,7 @@ function Column({ stage, issues, labels, members, canDrag, dropState, onQuickCre
         ) : (
           issues.map((issue) => (
             <DraggableIssueCard key={issue.id} issue={issue} labels={labels}
-              assignee={issue.assignee_id ? members.get(issue.assignee_id)?.profile : null} draggable={canDrag(issue)} />
+              assignee={issue.assignee_id ? members.get(issue.assignee_id)?.profile : null} draggable={canDrag(issue)} onOpen={onOpen} />
           ))
         )}
       </div>
@@ -94,6 +96,15 @@ export function BoardPage() {
   const [activeIssue, setActiveIssue] = useState<IssueListItem | null>(null)
   const [pendingDrop, setPendingDrop] = useState<{ issue: IssueListItem; stage: WorkflowStage } | null>(null)
   const openCreateIssue = useOpenCreateIssue()
+  // The open issue lives in the URL (?issue=KEY) so it can be shared and closed with Back.
+  const [searchParams, setSearchParams] = useSearchParams()
+  const openKey = searchParams.get('issue')
+  const lastDragAt = useRef(0)
+  const openIssue = (issue: IssueListItem) => {
+    if (Date.now() - lastDragAt.current < 300) return // ignore the click that ends a drag
+    setSearchParams((prev) => { const next = new URLSearchParams(prev); next.set('issue', issue.issue_key); return next })
+  }
+  const closeIssue = () => setSearchParams((prev) => { const next = new URLSearchParams(prev); next.delete('issue'); return next })
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -161,8 +172,9 @@ export function BoardPage() {
     }
   }
 
-  const onDragStart = (e: DragStartEvent) => setActiveIssue((e.active.data.current?.issue as IssueListItem) ?? null)
+  const onDragStart = (e: DragStartEvent) => { lastDragAt.current = Date.now(); setActiveIssue((e.active.data.current?.issue as IssueListItem) ?? null) }
   const onDragEnd = (e: DragEndEvent) => {
+    lastDragAt.current = Date.now()
     const issue = e.active.data.current?.issue as IssueListItem | undefined
     setActiveIssue(null)
     const stage = stages.find((s) => s.id === e.over?.id)
@@ -236,6 +248,7 @@ export function BoardPage() {
                 members={memberMap}
                 canDrag={(issue) => getAllowedTransitions({ ...ctxBase, issue }).length > 0}
                 dropState={!allowedTargets ? 'idle' : allowedTargets.has(stage.id) ? 'allowed' : stage.id === activeIssue?.stage_id ? 'idle' : 'blocked'}
+                onOpen={openIssue}
                 onQuickCreate={allowCreate && stage.id === initialStage?.id ? () => openCreateIssue(project.id) : undefined}
               />
             ))}
@@ -249,6 +262,7 @@ export function BoardPage() {
         </DndContext>
       )}
 
+      <IssuePanel issueKey={openKey} onClose={closeIssue} />
       <TransitionCommentDialog stage={pendingDrop?.stage ?? null} issueKey={pendingDrop?.issue.issue_key}
         onCancel={() => setPendingDrop(null)}
         onConfirm={async (comment) => {

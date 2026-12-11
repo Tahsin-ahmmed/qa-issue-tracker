@@ -1,7 +1,16 @@
+import { DndContext, PointerSensor, useSensor, useSensors } from '@dnd-kit/core'
+import type { ReactNode } from 'react'
 import { screen } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it, vi } from 'vitest'
 import { issue, labels, members, renderWithProviders } from '@/test/render'
-import { IssueCardView } from './IssueCard'
+import { DraggableIssueCard, IssueCardView } from './IssueCard'
+
+// Same activation rule as the board: a drag starts only after moving 6px, so a plain click opens the issue.
+function Board({ children }: { children: ReactNode }) {
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }))
+  return <DndContext sensors={sensors}>{children}</DndContext>
+}
 
 describe('IssueCardView', () => {
   it('shows key, title, priority, severity, labels and assignee', () => {
@@ -19,5 +28,19 @@ describe('IssueCardView', () => {
   it('marks unassigned issues', () => {
     renderWithProviders(<IssueCardView issue={issue({ assignee_id: null, label_ids: [] })} labels={new Map()} assignee={null} />)
     expect(screen.getAllByTitle('Unassigned').length).toBeGreaterThan(0)
+  })
+
+  it('opens the issue when the card is clicked, but not when the key link is clicked', async () => {
+    const onOpen = vi.fn()
+    renderWithProviders(
+      <Board>
+        <DraggableIssueCard issue={issue()} labels={new Map()} assignee={null} draggable onOpen={onOpen} />
+      </Board>,
+    )
+    await userEvent.click(screen.getByText('Login button does nothing'))
+    expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ issue_key: 'WEB-0007' }))
+    onOpen.mockClear()
+    await userEvent.click(screen.getByRole('link', { name: 'WEB-0007' }))
+    expect(onOpen).not.toHaveBeenCalled()
   })
 })

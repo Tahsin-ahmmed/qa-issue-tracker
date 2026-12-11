@@ -133,7 +133,7 @@ describe('projects & workflow defaults', () => {
     ])
     expect(rows.filter((r) => r.is_initial).map((r) => r.name)).toEqual(['Reported'])
     const transitions = await qaA.query('select * from public.workflow_transitions where project_id = $1', [web.id])
-    expect(transitions).toHaveLength(9)
+    expect(transitions).toHaveLength(16) // 9 forward + 7 one-step backward
     expect(web.key).toBe('WEB')
   })
 
@@ -299,6 +299,15 @@ describe('workflow transitions', () => {
     await move(devA, 'In Development')
     const ready = await move(devA, 'Ready for QA')
     expect(ready.stage_id).toBe(stages['Ready for QA'])
+  })
+
+  it('allows moving one step backward and forward again', async () => {
+    const back = await move(devA, 'In Development')
+    expect(back.stage_id).toBe(stages['In Development'])
+    const history = await qaA.query<{ action: string }>(
+      "select action from public.issue_history where issue_id = $1 and action = 'stage_changed'", [issue.id])
+    expect(history.length).toBeGreaterThanOrEqual(4)
+    await move(devA, 'Ready for QA')
   })
 
   it('reserves QA-only transitions for QA/admin roles', async () => {
