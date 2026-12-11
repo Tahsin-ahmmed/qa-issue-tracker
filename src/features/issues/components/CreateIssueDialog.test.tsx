@@ -38,15 +38,34 @@ describe('CreateIssueDialog', () => {
   beforeEach(() => {
     createIssue.mockReset().mockResolvedValue({ id: uuid(300), number: 12, project_id: project.id, organization_id: project.organization_id })
     uploadEvidence.mockReset().mockResolvedValue({})
+    localStorage.clear()
   })
 
   it('shows project, initial stage and property chips', () => {
     renderWithProviders(<CreateIssueDialog open onOpenChange={() => {}} />)
     expect(screen.getByRole('button', { name: 'Project' })).toHaveTextContent('Website')
     expect(screen.getByText('Reported')).toBeInTheDocument()
-    for (const name of [/Priority: Medium/, /Severity: Major/, /Assignee/, /Labels/, /Due date/, /Environment/, /Build/]) {
+    for (const name of [/Priority: Medium/, /Severity: Major/, /Assignee/, /Labels/, /Due date/, /More fields/]) {
       expect(screen.getByRole('button', { name })).toBeInTheDocument()
     }
+  })
+
+  it('keeps optional fields hidden until chosen from the more menu, and remembers the choice', async () => {
+    const { unmount } = renderWithProviders(<CreateIssueDialog open onOpenChange={() => {}} />)
+    expect(screen.queryByRole('button', { name: 'Environment' })).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Steps to reproduce')).not.toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'More fields' }))
+    await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: /Steps to reproduce/ }))
+    await userEvent.click(screen.getByRole('menuitemcheckbox', { name: /Environment/ }))
+    await userEvent.keyboard('{Escape}')
+    expect(await screen.findByLabelText('Steps to reproduce')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Environment' })).toBeInTheDocument()
+
+    unmount()
+    renderWithProviders(<CreateIssueDialog open onOpenChange={() => {}} />)
+    expect(screen.getByLabelText('Steps to reproduce')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Expected result')).not.toBeInTheDocument()
   })
 
   it('attaches a pasted screenshot and uploads it after creating the issue', async () => {

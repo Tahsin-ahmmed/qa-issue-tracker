@@ -2,8 +2,8 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { useQueryClient } from '@tanstack/react-query'
 import { format, parseISO } from 'date-fns'
 import {
-  Box, CalendarDays, Check, ChevronDown, CircleUser, FileVideo, FlaskConical, Link2, ListOrdered, Monitor,
-  Paperclip, Plus, Tag, X,
+  Box, CalendarDays, Check, ChevronDown, CircleUser, FileVideo, FlaskConical, Link2, ListOrdered, Monitor, MoreHorizontal,
+  Paperclip, Tag, X,
 } from 'lucide-react'
 import { useEffect, useRef, useState, type ClipboardEvent, type ComponentProps, type FormEvent, type ReactNode } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
@@ -15,7 +15,7 @@ import { Button } from '@/components/ui/button'
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger,
+  DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -33,6 +33,7 @@ import { useStages } from '@/features/workflow/api'
 import { toUserMessage } from '@/lib/errors'
 import { canCreateIssue, ROLE_LABELS } from '@/lib/permissions'
 import { qk } from '@/lib/query-keys'
+import { local } from '@/lib/storage'
 import { cn } from '@/lib/utils'
 import type { Priority, Severity } from '@/types/domain'
 import { useCreateIssue } from '../api'
@@ -54,6 +55,26 @@ const SECTIONS: Array<{ key: Section; label: string; placeholder: string }> = [
   { key: 'expected_result', label: 'Expected result', placeholder: 'What should happen?' },
   { key: 'actual_result', label: 'Actual result', placeholder: 'What happens instead?' },
 ]
+
+type ExtraField = Section | 'environment' | 'found_in_version'
+const EXTRA_FIELDS: Array<{ key: ExtraField; label: string; icon: typeof Monitor }> = [
+  { key: 'steps_to_reproduce', label: 'Steps to reproduce', icon: ListOrdered },
+  { key: 'expected_result', label: 'Expected result', icon: ListOrdered },
+  { key: 'actual_result', label: 'Actual result', icon: ListOrdered },
+  { key: 'environment', label: 'Environment', icon: Monitor },
+  { key: 'found_in_version', label: 'Build / version', icon: FlaskConical },
+]
+const EXTRA_FIELDS_KEY = 'qa.createIssue.extraFields'
+
+/** The optional fields each user chose to show; remembered on this device. */
+function loadExtraFields(): ExtraField[] {
+  try {
+    const parsed: unknown = JSON.parse(local.get(EXTRA_FIELDS_KEY) ?? '[]')
+    return Array.isArray(parsed) ? EXTRA_FIELDS.map((f) => f.key).filter((k) => parsed.includes(k)) : []
+  } catch {
+    return []
+  }
+}
 
 const FALLBACK_DESCRIPTION = 'See attached evidence.'
 
@@ -147,7 +168,14 @@ function CreateIssueBody({ initialProjectId, onDone }: { initialProjectId?: stri
 
   const [files, setFiles] = useState<PendingFile[]>([])
   const [links, setLinks] = useState<EvidenceLinkValues[]>([])
-  const [sections, setSections] = useState<Section[]>([])
+  const [extras, setExtras] = useState<ExtraField[]>(loadExtraFields)
+  const toggleExtra = (key: ExtraField, on: boolean) => {
+    const next = EXTRA_FIELDS.map((f) => f.key).filter((k) => (k === key ? on : extras.includes(k)))
+    setExtras(next)
+    local.set(EXTRA_FIELDS_KEY, JSON.stringify(next))
+    if (!on) setValue(key, '')
+    else if (key !== 'environment' && key !== 'found_in_version') setTimeout(() => setFocus(key), 0)
+  }
   const [linkOpen, setLinkOpen] = useState(false)
   const [assigneeOpen, setAssigneeOpen] = useState(false)
   const [labelsOpen, setLabelsOpen] = useState(false)
@@ -229,7 +257,6 @@ function CreateIssueBody({ initialProjectId, onDone }: { initialProjectId?: stri
         files.forEach((f) => f.previewUrl && URL.revokeObjectURL(f.previewUrl))
         setFiles([])
         setLinks([])
-        setSections([])
         reset({ ...emptyIssueForm, priority: values.priority, severity: values.severity, environment: values.environment, found_in_version: values.found_in_version })
         setFocus('title')
       } else {
@@ -380,28 +407,17 @@ function CreateIssueBody({ initialProjectId, onDone }: { initialProjectId?: stri
           </ul>
         )}
 
-        {SECTIONS.filter((s) => sections.includes(s.key)).map((s) => (
+        {SECTIONS.filter((s) => extras.includes(s.key)).map((s) => (
           <div key={s.key} className="mt-4">
             <div className="flex items-center justify-between">
               <label htmlFor={`ci-${s.key}`} className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{s.label}</label>
               <Button type="button" variant="ghost" size="icon-xs" aria-label={`Remove ${s.label}`}
-                onClick={() => { setSections((prev) => prev.filter((k) => k !== s.key)); setValue(s.key, '') }}><X /></Button>
+                onClick={() => toggleExtra(s.key, false)}><X /></Button>
             </div>
-            <Textarea id={`ci-${s.key}`} {...register(s.key)} placeholder={s.placeholder} autoFocus
+            <Textarea id={`ci-${s.key}`} {...register(s.key)} placeholder={s.placeholder}
               className="mt-1 min-h-[72px] field-sizing-content" />
           </div>
         ))}
-
-        {sections.length < SECTIONS.length && (
-          <div className="mt-3 flex flex-wrap gap-1">
-            {SECTIONS.filter((s) => !sections.includes(s.key)).map((s) => (
-              <Button key={s.key} type="button" variant="ghost" size="sm" className="h-7 text-muted-foreground"
-                onClick={() => setSections((prev) => [...prev, s.key])}>
-                <Plus /> {s.label}
-              </Button>
-            ))}
-          </div>
-        )}
 
         {errorMessages.length > 0 && (
           <ul role="alert" className="mt-3 grid gap-0.5 text-sm text-destructive">
@@ -530,25 +546,36 @@ function CreateIssueBody({ initialProjectId, onDone }: { initialProjectId?: stri
           )}
         </TextChipPopover>
 
-        <TextChipPopover icon={<Monitor className="size-4" aria-hidden />} label="Environment" placeholder="Environment" value={environment ?? ''}>
+        {extras.includes('environment') && <TextChipPopover icon={<Monitor className="size-4" aria-hidden />} label="Environment" placeholder="Environment" value={environment ?? ''}>
           {(close) => (
             <Input autoFocus placeholder="e.g. Chrome 131 / Windows 11 / staging" aria-label="Environment" {...register('environment')}
               onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); close() } }} />
           )}
-        </TextChipPopover>
+        </TextChipPopover>}
 
-        <TextChipPopover icon={<FlaskConical className="size-4" aria-hidden />} label="Build / version" placeholder="Build" value={version ?? ''}>
+        {extras.includes('found_in_version') && <TextChipPopover icon={<FlaskConical className="size-4" aria-hidden />} label="Build / version" placeholder="Build" value={version ?? ''}>
           {(close) => (
             <Input autoFocus placeholder="e.g. 2.4.1 (build 318)" aria-label="Build / version" {...register('found_in_version')}
               onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); close() } }} />
           )}
-        </TextChipPopover>
+        </TextChipPopover>}
 
-        {sections.length < SECTIONS.length && (
-          <Chip onClick={() => setSections(SECTIONS.map((s) => s.key))} aria-label="Add steps and results">
-            <ListOrdered className="size-4" aria-hidden /> Steps &amp; results
-          </Chip>
-        )}
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Chip aria-label="More fields" title="Show or hide optional fields" className="px-2.5">
+              <MoreHorizontal className="size-4" aria-hidden />
+            </Chip>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="w-56">
+            <DropdownMenuLabel>Show fields</DropdownMenuLabel>
+            {EXTRA_FIELDS.map((f) => (
+              <DropdownMenuCheckboxItem key={f.key} checked={extras.includes(f.key)}
+                onCheckedChange={(on) => toggleExtra(f.key, on === true)} onSelect={(e) => e.preventDefault()}>
+                <f.icon className="size-4 text-muted-foreground" aria-hidden /> {f.label}
+              </DropdownMenuCheckboxItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
 
       {/* Footer */}
