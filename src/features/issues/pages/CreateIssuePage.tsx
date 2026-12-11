@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { addEvidenceLink, uploadEvidence } from '@/features/attachments/api'
+import { filesFromDataTransfer, hasPlainText } from '@/features/attachments/clipboard'
 import { AddLinkDialog } from '@/features/attachments/AttachmentsPanel'
 import { ACCEPT_ATTRIBUTE, linkSource, validateUpload, type EvidenceLinkValues } from '@/features/attachments/validation'
 import { useMemberMap } from '@/features/organizations/api'
@@ -47,7 +48,7 @@ export function CreateIssuePage() {
   }
   if (!project) return <NoAccess message="You are not allowed to create issues in any active project." />
 
-  const addFiles = (list: FileList | null) => {
+  const addFiles = (list: FileList | File[] | null) => {
     for (const file of Array.from(list ?? [])) {
       const check = validateUpload(file)
       if (!check.ok) toast.error(check.reason)
@@ -56,7 +57,12 @@ export function CreateIssuePage() {
   }
 
   return (
-    <div className="mx-auto max-w-6xl">
+    <div className="mx-auto max-w-6xl" onPaste={(e) => {
+      const pasted = filesFromDataTransfer(e.clipboardData)
+      if (pasted.length === 0) return
+      if (!hasPlainText(e.clipboardData)) e.preventDefault()
+      addFiles(pasted)
+    }}>
       <PageHeader
         title="Report a bug"
         description="Describe the problem clearly so it can be reproduced."
@@ -119,7 +125,7 @@ export function CreateIssuePage() {
             </CardHeader>
             <CardContent>
               {files.length === 0 && links.length === 0 ? (
-                <p className="text-sm text-muted-foreground">Screenshots and recordings (PNG, JPG, WEBP, MP4, WEBM, max 25 MB) are uploaded after the issue is created. Share larger recordings as links.</p>
+                <p className="text-sm text-muted-foreground">Screenshots and recordings (PNG, JPG, WEBP, MP4, WEBM, max 25 MB) are uploaded after the issue is created. Tip: paste screenshots with Ctrl+V. Share larger recordings as links.</p>
               ) : (
                 <ul className="divide-y rounded-md border text-sm">
                   {files.map((f, i) => (

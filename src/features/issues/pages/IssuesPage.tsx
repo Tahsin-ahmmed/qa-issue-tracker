@@ -21,6 +21,7 @@ import { cn } from '@/lib/utils'
 import { EXPORT_LIMIT, fetchIssuesForExport, useIssueList, type ResolvedIssueFilters } from '../api'
 import { LabelList, PriorityBadge, SeverityIndicator, StageBadge } from '../components/Badges'
 import { IssueFilterBar } from '../components/IssueFilterBar'
+import { useOpenCreateIssue } from '../CreateIssueProvider'
 import { PAGE_SIZE_OPTIONS, PRIORITY_META, SEVERITY_META } from '../constants'
 import { parseFilters, serializeFilters, type IssueFilters, type SortColumn } from '../filters'
 import { displayName } from '../format'
@@ -99,6 +100,7 @@ export function IssuesPage() {
 
   const rows = query.data?.rows ?? []
   const total = query.data?.total ?? 0
+  const openCreateIssue = useOpenCreateIssue()
   const allowCreate = projects.some((p) => canCreateIssue(role, p))
 
   return (
@@ -114,7 +116,7 @@ export function IssuesPage() {
           <Button variant="outline" onClick={exportCsv} disabled={exporting || total === 0}>
             {exporting ? <InlineSpinner /> : <Download />} Export CSV
           </Button>
-          {allowCreate && <Button asChild><Link to="/issues/new"><Plus /> New issue</Link></Button>}
+          {allowCreate && <Button onClick={() => openCreateIssue(singleProjectId)} title="New issue (C)"><Plus /> New issue</Button>}
         </div>
       </div>
 
@@ -129,7 +131,7 @@ export function IssuesPage() {
         ) : rows.length === 0 ? (
           <EmptyState className="m-4 border-0" icon={ListTodo} title="No issues found"
             description={params.toString() ? 'Try adjusting or clearing the filters.' : 'Nothing has been reported yet.'}
-            action={allowCreate ? <Button asChild size="sm"><Link to="/issues/new"><Plus /> Report a bug</Link></Button> : undefined} />
+            action={allowCreate ? <Button size="sm" onClick={() => openCreateIssue(singleProjectId)}><Plus /> Report a bug</Button> : undefined} />
         ) : (
           <div className={cn('overflow-x-auto', query.isFetching && 'opacity-70 transition-opacity')}>
             <Table>

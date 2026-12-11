@@ -41,7 +41,6 @@ export const emptyIssueForm: IssueFormInput = {
   due_date: null,
 }
 
-export const quickIssueSchema = issueFormSchema.pick({ title: true, description: true, priority: true })
 
 export const commentSchema = z.object({
   body: z.string().trim().min(1, 'Comment cannot be empty').max(10000, 'Comment is too long'),

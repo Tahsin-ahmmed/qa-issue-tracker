@@ -1,7 +1,10 @@
-import { Bug } from 'lucide-react'
+import { Bug, SquarePen } from 'lucide-react'
 import { NavLink } from 'react-router'
+import { Button } from '@/components/ui/button'
+import { useOpenCreateIssue } from '@/features/issues/CreateIssueProvider'
 import { OrgSwitcher } from '@/features/organizations/OrgSwitcher'
 import { useWorkspace } from '@/features/organizations/WorkspaceProvider'
+import { canCreateIssue } from '@/lib/permissions'
 import { cn } from '@/lib/utils'
 import { MAIN_NAV, SETTINGS_NAV, visibleItems, type NavItem } from './nav'
 
@@ -33,7 +36,9 @@ function NavSection({ title, items, onNavigate }: { title: string; items: NavIte
 }
 
 export function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
-  const { role } = useWorkspace()
+  const { role, projects } = useWorkspace()
+  const openCreateIssue = useOpenCreateIssue()
+  const allowCreate = projects.some((p) => canCreateIssue(role, p))
   return (
     <div className="flex h-full flex-col gap-5 p-3">
       <div className="flex items-center gap-2 px-2 pt-1 text-sm font-semibold">
@@ -46,6 +51,12 @@ export function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
         <p className="px-1 pb-1.5 text-xs font-medium tracking-wide text-muted-foreground uppercase">Workspace</p>
         <OrgSwitcher />
       </div>
+      {allowCreate && (
+        <Button className="justify-start" onClick={() => { onNavigate?.(); openCreateIssue() }} title="New issue (C)">
+          <SquarePen /> New issue
+          <kbd className="ml-auto rounded border border-primary-foreground/30 px-1.5 text-[10px] font-medium">C</kbd>
+        </Button>
+      )}
       <nav aria-label="Main" className="flex flex-1 flex-col gap-5 overflow-y-auto">
         <NavSection title="Main" items={MAIN_NAV} onNavigate={onNavigate} />
         <NavSection title="Settings" items={visibleItems(SETTINGS_NAV, role)} onNavigate={onNavigate} />

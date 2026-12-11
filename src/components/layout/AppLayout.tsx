@@ -1,5 +1,6 @@
 import { Outlet, useLocation } from 'react-router'
 import { ErrorBoundary } from '@/components/common/ErrorBoundary'
+import { CreateIssueProvider } from '@/features/issues/CreateIssueProvider'
 import { ProjectSelector } from '@/features/projects/ProjectSelector'
 import { Header } from './Header'
 import { Sidebar } from './Sidebar'
@@ -7,6 +8,7 @@ import { Sidebar } from './Sidebar'
 export function AppLayout() {
   const location = useLocation()
   return (
+    <CreateIssueProvider>
     <div className="flex min-h-svh bg-background">
       <Sidebar />
       <div className="flex min-w-0 flex-1 flex-col">
@@ -21,5 +23,6 @@ export function AppLayout() {
         </main>
       </div>
     </div>
+    </CreateIssueProvider>
   )
 }

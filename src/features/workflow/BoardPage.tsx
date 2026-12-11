@@ -2,29 +2,21 @@ import {
   DndContext, DragOverlay, KeyboardSensor, PointerSensor, useDroppable, useSensor, useSensors,
   type DragEndEvent, type DragStartEvent,
 } from '@dnd-kit/core'
-import { zodResolver } from '@hookform/resolvers/zod'
 import { useQueryClient } from '@tanstack/react-query'
 import { FolderPlus, KanbanSquare, Plus, Search } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import { Controller, useForm } from 'react-hook-form'
 import { Link } from 'react-router'
 import { toast } from 'sonner'
-import { FormField } from '@/components/common/FormField'
-import { InlineSpinner } from '@/components/common/FullPageSpinner'
 import { MultiSelect } from '@/components/common/MultiSelect'
 import { EmptyState, ErrorState } from '@/components/common/States'
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Textarea } from '@/components/ui/textarea'
 import { useUserId } from '@/features/auth/AuthProvider'
-import { BOARD_LIMIT, transitionIssue, useBoardIssues, useCreateIssue } from '@/features/issues/api'
-import { PriorityBadge } from '@/features/issues/components/Badges'
+import { BOARD_LIMIT, transitionIssue, useBoardIssues } from '@/features/issues/api'
 import { comparePriority, PRIORITIES, PRIORITY_META } from '@/features/issues/constants'
-import { displayName, formatIssueKey } from '@/features/issues/format'
-import { emptyIssueForm, issueFormSchema, quickIssueSchema } from '@/features/issues/schemas'
+import { displayName } from '@/features/issues/format'
 import { useMemberMap } from '@/features/organizations/api'
 import { useWorkspace } from '@/features/organizations/WorkspaceProvider'
 import { useLabels } from '@/features/projects/labels-api'
@@ -33,7 +25,8 @@ import { canCreateIssue } from '@/lib/permissions'
 import { qk } from '@/lib/query-keys'
 import { supabase } from '@/lib/supabase'
 import { cn } from '@/lib/utils'
-import type { IssueListItem, Label, Member, Priority, WorkflowStage } from '@/types/domain'
+import type { IssueListItem, Label, Member, WorkflowStage } from '@/types/domain'
+import { useOpenCreateIssue } from '@/features/issues/CreateIssueProvider'
 import { useStages, useTransitions } from './api'
 import { DraggableIssueCard, IssueCardView } from './components/IssueCard'
 import { TransitionCommentDialog } from './components/TransitionCommentDialog'
@@ -83,60 +76,6 @@ function Column({ stage, issues, labels, members, canDrag, dropState, onQuickCre
   )
 }
 
-type QuickValues = { title: string; description: string; priority: Priority }
-
-function QuickCreateDialog({ open, onOpenChange, projectId, projectKey }: {
-  open: boolean
-  onOpenChange: (open: boolean) => void
-  projectId: string
-  projectKey: string
-}) {
-  const create = useCreateIssue()
-  const { register, control, handleSubmit, reset, formState: { errors, isSubmitting } } = useForm<QuickValues>({
-    resolver: zodResolver(quickIssueSchema),
-    defaultValues: { title: '', description: '', priority: 'medium' },
-  })
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
-        <form noValidate className="grid gap-4" onSubmit={handleSubmit(async (v) => {
-          try {
-            const issue = await create.mutateAsync({ projectId, values: issueFormSchema.parse({ ...emptyIssueForm, ...v }) })
-            toast.success(`${formatIssueKey(projectKey, issue.number)} created`)
-            reset()
-            onOpenChange(false)
-          } catch (error) {
-            toast.error(toUserMessage(error))
-          }
-        })}>
-          <DialogHeader>
-            <DialogTitle>Quick create issue</DialogTitle>
-            <DialogDescription>Add details, evidence and assignee from the issue page afterwards.</DialogDescription>
-          </DialogHeader>
-          <FormField id="q-title" label="Title" error={errors.title?.message} required>
-            <Input id="q-title" autoFocus aria-invalid={!!errors.title} {...register('title')} />
-          </FormField>
-          <FormField id="q-desc" label="Description" error={errors.description?.message} required>
-            <Textarea id="q-desc" rows={3} aria-invalid={!!errors.description} {...register('description')} />
-          </FormField>
-          <FormField id="q-priority" label="Priority">
-            <Controller control={control} name="priority" render={({ field }) => (
-              <Select value={field.value} onValueChange={field.onChange}>
-                <SelectTrigger id="q-priority" className="w-full"><SelectValue /></SelectTrigger>
-                <SelectContent>{PRIORITIES.map((p) => <SelectItem key={p} value={p}><PriorityBadge priority={p} /></SelectItem>)}</SelectContent>
-              </Select>
-            )} />
-          </FormField>
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
-            <Button type="submit" disabled={isSubmitting}>{isSubmitting && <InlineSpinner />} Create</Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
 export function BoardPage() {
   const userId = useUserId()
   const queryClient = useQueryClient()
@@ -154,7 +93,7 @@ export function BoardPage() {
   const [labelFilter, setLabelFilter] = useState<string[]>([])
   const [activeIssue, setActiveIssue] = useState<IssueListItem | null>(null)
   const [pendingDrop, setPendingDrop] = useState<{ issue: IssueListItem; stage: WorkflowStage } | null>(null)
-  const [quickOpen, setQuickOpen] = useState(false)
+  const openCreateIssue = useOpenCreateIssue()
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -277,7 +216,7 @@ export function BoardPage() {
           {filtered.length} of {total} issues{total >= BOARD_LIMIT && ` (showing latest ${BOARD_LIMIT})`}
         </span>
         {allowCreate && (
-          <Button className="ml-auto" asChild><Link to="/issues/new"><Plus /> New issue</Link></Button>
+          <Button className="ml-auto" onClick={() => openCreateIssue(project.id)} title="New issue (C)"><Plus /> New issue</Button>
         )}
       </div>
 
@@ -297,7 +236,7 @@ export function BoardPage() {
                 members={memberMap}
                 canDrag={(issue) => getAllowedTransitions({ ...ctxBase, issue }).length > 0}
                 dropState={!allowedTargets ? 'idle' : allowedTargets.has(stage.id) ? 'allowed' : stage.id === activeIssue?.stage_id ? 'idle' : 'blocked'}
-                onQuickCreate={allowCreate && stage.id === initialStage?.id ? () => setQuickOpen(true) : undefined}
+                onQuickCreate={allowCreate && stage.id === initialStage?.id ? () => openCreateIssue(project.id) : undefined}
               />
             ))}
           </div>
@@ -317,7 +256,6 @@ export function BoardPage() {
           setPendingDrop(null)
           await move(drop.issue, drop.stage, comment)
         }} />
-      <QuickCreateDialog open={quickOpen} onOpenChange={setQuickOpen} projectId={project.id} projectKey={project.key} />
     </div>
   )
 }

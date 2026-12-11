@@ -2,7 +2,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { useQueryClient } from '@tanstack/react-query'
 import { format } from 'date-fns'
 import { Download, ExternalLink, FileVideo, Link2, Paperclip, Play, Trash2, Upload, X } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { toast } from 'sonner'
 import { ConfirmDialog } from '@/components/common/ConfirmDialog'
@@ -19,6 +19,7 @@ import { toUserMessage } from '@/lib/errors'
 import { canDeleteAttachment } from '@/lib/permissions'
 import { qk } from '@/lib/query-keys'
 import type { Attachment, Issue, Member, OrgRole } from '@/types/domain'
+import { filesFromDataTransfer, hasPlainText } from './clipboard'
 import { getDownloadUrl, uploadEvidence, useAttachmentMutations, useAttachments, useSignedUrls } from './api'
 import { ACCEPT_ATTRIBUTE, evidenceLinkSchema, isSafeHttpUrl, linkSource, validateUpload, type EvidenceLinkValues } from './validation'
 
@@ -170,11 +171,27 @@ export function AttachmentsPanel({ issue, role, userId, members, canUpload }: {
   const [preview, setPreview] = useState<Attachment | null>(null)
   const [dragging, setDragging] = useState(false)
 
-  const onFiles = async (list: FileList | null) => {
+  const onFiles = async (list: FileList | File[] | null) => {
     if (!list?.length) return
     const n = await queue.upload(issue, Array.from(list))
     if (n) toast.success(`${n} file${n > 1 ? 's' : ''} uploaded`)
   }
+
+  // Paste a screenshot anywhere on the issue page (outside dialogs) to attach it as evidence.
+  const onFilesRef = useRef(onFiles)
+  useEffect(() => { onFilesRef.current = onFiles })
+  useEffect(() => {
+    if (!canUpload) return
+    const onPaste = (e: ClipboardEvent) => {
+      if ((e.target as HTMLElement | null)?.closest?.('[role="dialog"]')) return
+      const files = filesFromDataTransfer(e.clipboardData)
+      if (files.length === 0 || hasPlainText(e.clipboardData)) return
+      e.preventDefault()
+      void onFilesRef.current(files)
+    }
+    window.addEventListener('paste', onPaste)
+    return () => window.removeEventListener('paste', onPaste)
+  }, [canUpload])
 
   const download = async (a: Attachment) => {
     try {
@@ -191,7 +208,7 @@ export function AttachmentsPanel({ issue, role, userId, members, canUpload }: {
     <Card
       onDragOver={(e) => { if (canUpload) { e.preventDefault(); setDragging(true) } }}
       onDragLeave={() => setDragging(false)}
-      onDrop={(e) => { if (canUpload) { e.preventDefault(); setDragging(false); void onFiles(e.dataTransfer.files) } }}
+      onDrop={(e) => { if (canUpload) { e.preventDefault(); setDragging(false); void onFiles(filesFromDataTransfer(e.dataTransfer)) } }}
       className={dragging ? 'ring-2 ring-primary' : undefined}
     >
       <CardHeader>
@@ -211,7 +228,7 @@ export function AttachmentsPanel({ issue, role, userId, members, canUpload }: {
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3"><Skeleton className="h-28" /><Skeleton className="h-28" /></div>
         ) : attachments.length === 0 && queue.items.length === 0 ? (
           <p className="rounded-md border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
-            No evidence yet.{canUpload && ' Drop screenshots or recordings here (PNG, JPG, WEBP, MP4, WEBM up to 25 MB), or add a link.'}
+            No evidence yet.{canUpload && ' Paste (Ctrl+V) or drop screenshots and recordings here (PNG, JPG, WEBP, MP4, WEBM up to 25 MB), or add a link.'}
           </p>
         ) : null}
 
