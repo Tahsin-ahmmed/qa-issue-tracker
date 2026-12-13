@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { issue, members, renderWithProviders, stage, uuid } from '@/test/render'
+import type { WorkflowTransition } from '@/types/domain'
 import { AssigneeControl, PriorityControl, StatusControl } from './CardControls'
 import { DraggableIssueCard } from './IssueCard'
 
@@ -20,9 +21,12 @@ function Board({ children }: { children: ReactNode }) {
 }
 
 const stages = [stage(20, 'QA Testing', 4), stage(21, 'Ready for QA', 3)]
+const transitions: WorkflowTransition[] = [
+  { id: 't', project_id: uuid(200), from_stage_id: uuid(20), to_stage_id: uuid(21), allowed_roles: ['admin', 'qa'], requires_comment: false },
+]
 const ctx = {
   stages,
-  transitions: [{ id: 't', project_id: uuid(200), from_stage_id: uuid(20), to_stage_id: uuid(21), allowed_roles: ['admin', 'qa'] as const, requires_comment: false }],
+  transitions,
   role: 'qa' as const, userId: uuid(2), project: { allow_developer_qa_verify: false },
 }
 
@@ -32,7 +36,7 @@ function renderCard(editable = true) {
   renderWithProviders(
     <Board>
       <DraggableIssueCard issue={item} labels={new Map()} assignee={null} draggable onOpen={onOpen} controls={{
-        status: <StatusControl issue={item} ctx={{ ...ctx, transitions: [...ctx.transitions] }} />,
+        status: <StatusControl issue={item} ctx={ctx} />,
         priority: <PriorityControl issue={item} editable={editable} />,
         assignee: <AssigneeControl issue={item} members={members} editable={editable} />,
       }} />
