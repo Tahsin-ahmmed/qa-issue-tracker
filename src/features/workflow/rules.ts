@@ -6,9 +6,15 @@ import type { Issue, OrgRole, Project, WorkflowStage, WorkflowTransition } from 
  * server. The server re-validates everything.
  */
 export interface AllowedTransition {
-  transition: WorkflowTransition
+  /** Undefined when an admin moves outside the configured workflow. */
+  transition?: WorkflowTransition
   stage: WorkflowStage
   requiresComment: boolean
+}
+
+export interface StageOption {
+  stage: WorkflowStage
+  check: TransitionCheck
 }
 
 export interface TransitionContext {
@@ -32,9 +38,10 @@ export function checkTransition(ctx: TransitionContext, toStageId: string): Tran
   if (!target) return { ok: false, reason: 'Target stage does not belong to this project.' }
 
   const transition = transitions.find((t) => t.from_stage_id === issue.stage_id && t.to_stage_id === toStageId)
-  if (!transition) return { ok: false, reason: 'This transition is not allowed by the project workflow.' }
+  // Admins may move to any stage; everyone else follows the configured workflow.
+  if (!transition && role !== 'admin') return { ok: false, reason: 'This transition is not allowed by the project workflow.' }
 
-  if (role !== 'admin' && !transition.allowed_roles.includes(role)) {
+  if (role !== 'admin' && transition && !transition.allowed_roles.includes(role)) {
     return { ok: false, reason: 'Your role is not allowed to perform this transition.' }
   }
 
@@ -47,19 +54,32 @@ export function checkTransition(ctx: TransitionContext, toStageId: string): Tran
     }
   }
 
-  return { ok: true, requiresComment: transition.requires_comment || target.qa_outcome === 'failed' }
+  return { ok: true, requiresComment: Boolean(transition?.requires_comment) || target.qa_outcome === 'failed' }
+}
+
+/** Every other stage of the project, in order, with whether this user may move the issue there. */
+export function getStageOptions(ctx: TransitionContext): StageOption[] {
+  return sortStages(ctx.stages)
+    .filter((s) => s.id !== ctx.issue.stage_id)
+    .map((stage) => ({ stage, check: checkTransition(ctx, stage.id) }))
 }
 
 export function getAllowedTransitions(ctx: TransitionContext): AllowedTransition[] {
-  const byId = new Map(ctx.stages.map((s) => [s.id, s]))
-  return ctx.transitions
-    .filter((t) => t.from_stage_id === ctx.issue.stage_id)
-    .flatMap((t) => {
-      const check = checkTransition(ctx, t.to_stage_id)
-      const stage = byId.get(t.to_stage_id)
-      return check.ok && stage ? [{ transition: t, stage, requiresComment: check.requiresComment }] : []
-    })
-    .sort((a, b) => a.stage.position - b.stage.position)
+  return getStageOptions(ctx).flatMap(({ stage, check }) => {
+    if (!check.ok) return []
+    const transition = ctx.transitions.find((t) => t.from_stage_id === ctx.issue.stage_id && t.to_stage_id === stage.id)
+    return [{ transition, stage, requiresComment: check.requiresComment }]
+  })
+}
+
+/** Compact label for why a stage is unavailable (the full reason is announced to screen readers). */
+export function shortReason(reason: string) {
+  if (/workflow/i.test(reason)) return 'not in workflow'
+  if (/role/i.test(reason)) return 'QA / admin only'
+  if (/assigned/i.test(reason)) return 'not assigned to you'
+  if (/QA Passed/i.test(reason)) return 'QA only'
+  if (/archived/i.test(reason)) return 'archived'
+  return 'not allowed'
 }
 
 export function sortStages<T extends Pick<WorkflowStage, 'position' | 'name'>>(stages: T[]): T[] {

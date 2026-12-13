@@ -16,7 +16,7 @@ export interface IssueCardProps {
   overlay?: boolean
   onOpen?: (issue: IssueListItem) => void
   /** Interactive replacements for the read-only status/priority/assignee display. */
-  controls?: { status?: ReactNode; priority?: ReactNode; assignee?: ReactNode }
+  controls?: { status?: ReactNode; priority?: ReactNode; severity?: ReactNode; assignee?: ReactNode }
 }
 
 export const IssueCardView = memo(function IssueCardView({ issue, labels, assignee, overlay, controls, className }: IssueCardProps & { className?: string }) {
@@ -27,7 +27,7 @@ export const IssueCardView = memo(function IssueCardView({ issue, labels, assign
           onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}>
           {issue.issue_key}
         </Link>
-        <SeverityIndicator severity={issue.severity} showLabel={false} />
+        {controls?.severity ?? <SeverityIndicator severity={issue.severity} showLabel={false} />}
       </div>
       <p className="mb-2 line-clamp-3 text-sm leading-snug font-medium">{issue.title}</p>
       <div className="mb-2"><LabelList ids={issue.label_ids} labels={labels} max={3} /></div>

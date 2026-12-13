@@ -22,18 +22,28 @@ const base = { stages, transitions, project: { allow_developer_qa_verify: false 
 describe('TransitionMenu', () => {
   beforeEach(() => mutateAsync.mockReset().mockResolvedValue({}))
 
-  it('shows only transitions permitted for QA', async () => {
+  it('lists every stage, enabling only those QA may move to', async () => {
     renderWithProviders(<TransitionMenu issue={issue()} ctx={{ ...base, role: 'qa', userId: uuid(2) }} />)
     await userEvent.click(screen.getByRole('button', { name: /Stage: QA Testing/ }))
-    expect(await screen.findByRole('menuitem', { name: /QA Passed/ })).toBeInTheDocument()
-    expect(screen.getByRole('menuitem', { name: /QA Failed/ })).toBeInTheDocument()
-    expect(screen.queryByRole('menuitem', { name: /Closed/ })).not.toBeInTheDocument()
+    expect(await screen.findByRole('menuitem', { name: /QA Passed/ })).not.toHaveAttribute('data-disabled')
+    expect(screen.getByRole('menuitem', { name: /QA Failed/ })).not.toHaveAttribute('data-disabled')
+    expect(screen.getByRole('menuitem', { name: /Closed/ })).toHaveAttribute('data-disabled')
+    expect(screen.getByRole('menuitem', { name: /Closed/ })).toHaveTextContent('not in workflow')
+  })
+
+  it('lets admins move to any stage', async () => {
+    renderWithProviders(<TransitionMenu issue={issue()} ctx={{ ...base, role: 'admin', userId: uuid(5) }} />)
+    await userEvent.click(screen.getByRole('button', { name: /Stage: QA Testing/ }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: /Closed/ }))
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalledWith({ issueId: uuid(300), toStageId: uuid(23), comment: undefined }))
   })
 
   it('hides QA verification from developers', async () => {
     renderWithProviders(<TransitionMenu issue={issue()} ctx={{ ...base, role: 'developer', userId: uuid(1) }} />)
     await userEvent.click(screen.getByRole('button', { name: /Stage: QA Testing/ }))
-    expect(await screen.findByText(/No transitions available/)).toBeInTheDocument()
+    for (const name of [/QA Passed/, /QA Failed/, /Closed/]) {
+      expect(await screen.findByRole('menuitem', { name })).toHaveAttribute('data-disabled')
+    }
   })
 
   it('requires a reason before failing QA', async () => {

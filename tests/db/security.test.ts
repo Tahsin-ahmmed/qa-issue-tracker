@@ -283,6 +283,16 @@ describe('workflow transitions', () => {
     await expect(move(qaA, 'QA Passed')).rejects.toThrow(/not allowed by the project workflow/)
   })
 
+  it('lets admins move to any stage of the project, but not QA', async () => {
+    const other = await createIssue(qaA, web.id, { p_title: 'Admin correction target' })
+    const moveOther = (user: UserContext, stage: string, comment?: string) =>
+      user.rpc<Issue>('transition_issue', { p_issue: other.id, p_to_stage: stages[stage], p_comment: comment ?? null })
+    await expect(moveOther(qaA, 'Closed')).rejects.toThrow(/not allowed by the project workflow/)
+    expect((await moveOther(adminA, 'Closed')).stage_id).toBe(stages['Closed'])
+    await expect(moveOther(adminA, 'QA Failed')).rejects.toThrow(/comment explaining/)
+    expect((await moveOther(adminA, 'QA Failed', 'Still broken on Safari')).stage_id).toBe(stages['QA Failed'])
+  })
+
   it('rejects target stages from another project', async () => {
     const apiStages = await stageMap(adminA, api.id)
     await expect(

@@ -18,6 +18,7 @@ import { displayName, formatBytes } from '@/features/issues/format'
 import { toUserMessage } from '@/lib/errors'
 import { canDeleteAttachment } from '@/lib/permissions'
 import { qk } from '@/lib/query-keys'
+import { cn } from '@/lib/utils'
 import type { Attachment, Issue, Member, OrgRole } from '@/types/domain'
 import { filesFromDataTransfer, hasPlainText } from './clipboard'
 import { getDownloadUrl, uploadEvidence, useAttachmentMutations, useAttachments, useSignedUrls } from './api'
@@ -149,12 +150,14 @@ function Lightbox({ attachment, url, onClose }: { attachment: Attachment | null;
   )
 }
 
-export function AttachmentsPanel({ issue, role, userId, members, canUpload }: {
+export function AttachmentsPanel({ issue, role, userId, members, canUpload, plain = false }: {
   issue: Pick<Issue, 'id' | 'project_id' | 'organization_id'>
   role: OrgRole
   userId: string
   members: Map<string, Member>
   canUpload: boolean
+  /** Frameless, compact style for the issue page. */
+  plain?: boolean
 }) {
   const queryClient = useQueryClient()
   const { data: attachments = [], isLoading } = useAttachments(issue.id)
@@ -209,8 +212,23 @@ export function AttachmentsPanel({ issue, role, userId, members, canUpload }: {
       onDragOver={(e) => { if (canUpload) { e.preventDefault(); setDragging(true) } }}
       onDragLeave={() => setDragging(false)}
       onDrop={(e) => { if (canUpload) { e.preventDefault(); setDragging(false); void onFiles(filesFromDataTransfer(e.dataTransfer)) } }}
-      className={dragging ? 'ring-2 ring-primary' : undefined}
+      className={cn(plain && 'gap-2 rounded-md border-0 bg-transparent py-0 shadow-none', dragging && 'ring-2 ring-primary ring-offset-4')}
     >
+      {plain ? (
+        <div className="flex items-center gap-2">
+          <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+            Evidence{attachments.length > 0 && <span className="ml-1.5 tabular-nums">{attachments.length}</span>}
+          </h3>
+          {canUpload && (
+            <div className="ml-auto flex gap-1">
+              <Button variant="ghost" size="sm" className="h-7 text-muted-foreground" onClick={() => setLinkOpen(true)}><Link2 /> Link</Button>
+              <Button variant="ghost" size="sm" className="h-7 text-muted-foreground" onClick={() => inputRef.current?.click()}><Upload /> Upload</Button>
+              <input ref={inputRef} type="file" multiple accept={ACCEPT_ATTRIBUTE} className="hidden" aria-label="Upload evidence files"
+                onChange={(e) => { void onFiles(e.target.files); e.target.value = '' }} />
+            </div>
+          )}
+        </div>
+      ) : (
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-base"><Paperclip className="size-4" aria-hidden /> Evidence</CardTitle>
         {canUpload && (
@@ -222,14 +240,21 @@ export function AttachmentsPanel({ issue, role, userId, members, canUpload }: {
           </CardAction>
         )}
       </CardHeader>
-      <CardContent className="grid gap-4">
+      )}
+      <CardContent className={cn('grid gap-4', plain && 'gap-3 px-0')}>
         <UploadProgressList items={queue.items} onDismiss={queue.dismiss} />
         {isLoading ? (
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3"><Skeleton className="h-28" /><Skeleton className="h-28" /></div>
         ) : attachments.length === 0 && queue.items.length === 0 ? (
-          <p className="rounded-md border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
-            No evidence yet.{canUpload && ' Paste (Ctrl+V) or drop screenshots and recordings here (PNG, JPG, WEBP, MP4, WEBM up to 25 MB), or add a link.'}
-          </p>
+          plain ? (
+            <p className="text-sm text-muted-foreground">
+              {canUpload ? 'No evidence yet. Paste (Ctrl+V), drop or upload screenshots and recordings.' : 'No evidence.'}
+            </p>
+          ) : (
+            <p className="rounded-md border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
+              No evidence yet.{canUpload && ' Paste (Ctrl+V) or drop screenshots and recordings here (PNG, JPG, WEBP, MP4, WEBM up to 25 MB), or add a link.'}
+            </p>
+          )
         ) : null}
 
         {files.length > 0 && (

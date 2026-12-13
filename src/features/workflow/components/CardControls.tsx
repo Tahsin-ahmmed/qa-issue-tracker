@@ -8,13 +8,13 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { useUpdateIssue } from '@/features/issues/api'
-import { PriorityBadge } from '@/features/issues/components/Badges'
-import { PRIORITIES, PRIORITY_META } from '@/features/issues/constants'
+import { PriorityBadge, SeverityIndicator } from '@/features/issues/components/Badges'
+import { PRIORITIES, PRIORITY_META, SEVERITIES, SEVERITY_META } from '@/features/issues/constants'
 import { displayName } from '@/features/issues/format'
 import { toUserMessage } from '@/lib/errors'
 import { ROLE_LABELS } from '@/lib/permissions'
 import { cn } from '@/lib/utils'
-import type { IssueListItem, Member, Priority } from '@/types/domain'
+import type { IssueListItem, Member, Priority, Severity } from '@/types/domain'
 import type { TransitionContext } from '../rules'
 import { TransitionMenu } from './TransitionMenu'
 
@@ -75,6 +75,30 @@ export function PriorityControl({ issue, editable }: { issue: IssueListItem; edi
           <DropdownMenuRadioGroup value={issue.priority}
             onValueChange={(v) => v !== issue.priority && void patch({ priority: v as Priority }, `priority set to ${PRIORITY_META[v as Priority].label}`)}>
             {PRIORITIES.map((p) => <DropdownMenuRadioItem key={p} value={p}><PriorityBadge priority={p} /></DropdownMenuRadioItem>)}
+          </DropdownMenuRadioGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </CardControl>
+  )
+}
+
+export function SeverityControl({ issue, editable }: { issue: IssueListItem; editable: boolean }) {
+  const patch = usePatch(issue)
+  if (!editable) return <SeverityIndicator severity={issue.severity} showLabel={false} />
+  return (
+    <CardControl>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button type="button" className="rounded-md p-1 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-accent"
+            aria-label={`Severity: ${SEVERITY_META[issue.severity].label}. Change severity`} title={`Severity: ${SEVERITY_META[issue.severity].label}`}>
+            <SeverityIndicator severity={issue.severity} showLabel={false} />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuLabel>Severity</DropdownMenuLabel>
+          <DropdownMenuRadioGroup value={issue.severity}
+            onValueChange={(v) => v !== issue.severity && void patch({ severity: v as Severity }, `severity set to ${SEVERITY_META[v as Severity].label}`)}>
+            {SEVERITIES.map((sv) => <DropdownMenuRadioItem key={sv} value={sv}><SeverityIndicator severity={sv} /></DropdownMenuRadioItem>)}
           </DropdownMenuRadioGroup>
         </DropdownMenuContent>
       </DropdownMenu>

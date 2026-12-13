@@ -50,7 +50,14 @@ describe('IssueView', () => {
 
   it('edits the title and empty sections can be added', async () => {
     renderWithProviders(<IssueView issue={issue()} />)
-    expect(screen.getByRole('button', { name: 'Edit steps to reproduce' })).toHaveTextContent('Add steps to reproduce')
+    // Empty optional sections are hidden until added from "Add details".
+    expect(screen.queryByRole('button', { name: 'Edit steps to reproduce' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Add details' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Steps to reproduce' }))
+    await userEvent.type(screen.getByRole('textbox', { name: 'Steps to reproduce' }), '1. Open login')
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(updateIssue).toHaveBeenCalledWith({ issueId: uuid(300), patch: { steps_to_reproduce: '1. Open login' } }))
+    updateIssue.mockClear()
     await userEvent.click(screen.getByRole('button', { name: 'Login button does nothing' }))
     const title = screen.getByRole('textbox', { name: 'Title' })
     await userEvent.clear(title)

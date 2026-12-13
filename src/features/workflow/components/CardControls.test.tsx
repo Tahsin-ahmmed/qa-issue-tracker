@@ -5,7 +5,7 @@ import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { issue, members, renderWithProviders, stage, uuid } from '@/test/render'
 import type { WorkflowTransition } from '@/types/domain'
-import { AssigneeControl, PriorityControl, StatusControl } from './CardControls'
+import { AssigneeControl, PriorityControl, SeverityControl, StatusControl } from './CardControls'
 import { DraggableIssueCard } from './IssueCard'
 
 const updateIssue = vi.fn()
@@ -38,6 +38,7 @@ function renderCard(editable = true) {
       <DraggableIssueCard issue={item} labels={new Map()} assignee={null} draggable onOpen={onOpen} controls={{
         status: <StatusControl issue={item} ctx={ctx} />,
         priority: <PriorityControl issue={item} editable={editable} />,
+        severity: <SeverityControl issue={item} editable={editable} />,
         assignee: <AssigneeControl issue={item} members={members} editable={editable} />,
       }} />
     </Board>,
@@ -56,6 +57,14 @@ describe('card quick edits', () => {
     await userEvent.click(screen.getByRole('button', { name: /Priority: High/ }))
     await userEvent.click(await screen.findByRole('menuitemradio', { name: /Critical/ }))
     await waitFor(() => expect(updateIssue).toHaveBeenCalledWith({ issueId: uuid(300), patch: { priority: 'critical' } }))
+    expect(onOpen).not.toHaveBeenCalled()
+  })
+
+  it('changes severity from the card', async () => {
+    const onOpen = renderCard()
+    await userEvent.click(screen.getByRole('button', { name: /Severity: Critical/ }))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: /Minor/ }))
+    await waitFor(() => expect(updateIssue).toHaveBeenCalledWith({ issueId: uuid(300), patch: { severity: 'minor' } }))
     expect(onOpen).not.toHaveBeenCalled()
   })
 

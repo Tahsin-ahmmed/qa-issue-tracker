@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { WorkflowStage, WorkflowTransition } from '@/types/domain'
-import { checkTransition, getAllowedTransitions, sortStages, type TransitionContext } from './rules'
+import { checkTransition, getAllowedTransitions, getStageOptions, shortReason, sortStages, type TransitionContext } from './rules'
 
 const stage = (id: string, position: number, extra: Partial<WorkflowStage> = {}): WorkflowStage => ({
   id, project_id: 'p', name: id, color: '#000000', position, category: 'open',
@@ -54,9 +54,24 @@ describe('checkTransition', () => {
     expect(checkTransition(ctx({ stage_id: 'testing' }), 'failed')).toEqual({ ok: true, requiresComment: true })
     expect(checkTransition(ctx({ stage_id: 'closed' }), 'reported')).toEqual({ ok: true, requiresComment: true })
   })
+  it('lets admins move to any stage, still requiring a reason for QA failure', () => {
+    const admin = ctx({ role: 'admin', userId: 'adm' })
+    expect(checkTransition(admin, 'closed')).toEqual({ ok: true, requiresComment: false })
+    expect(checkTransition(admin, 'failed')).toEqual({ ok: true, requiresComment: true })
+    expect(getStageOptions(admin).every((o) => o.check.ok)).toBe(true)
+    expect(getStageOptions(ctx()).find((o) => o.stage.id === 'closed')?.check).toMatchObject({ ok: false })
+  })
   it('rejects archived issues and unauthenticated users', () => {
     expect(checkTransition(ctx({ issue: { stage_id: 'reported', assignee_id: null, reporter_id: null, archived_at: '2026-01-01' } }), 'dev').ok).toBe(false)
     expect(checkTransition(ctx({ role: null }), 'dev').ok).toBe(false)
+  })
+})
+
+describe('shortReason', () => {
+  it('maps server reasons to compact labels', () => {
+    expect(shortReason('This transition is not allowed by the project workflow.')).toBe('not in workflow')
+    expect(shortReason('Your role is not allowed to perform this transition.')).toBe('QA / admin only')
+    expect(shortReason('Developers can only move issues assigned to them.')).toBe('not assigned to you')
   })
 })
 

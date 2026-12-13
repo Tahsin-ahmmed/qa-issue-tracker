@@ -31,7 +31,7 @@ import { issueNavState } from '@/features/issues/navigation'
 import { useProjectMembers } from '@/features/projects/api'
 import { useOpenCreateIssue } from '@/features/issues/CreateIssueProvider'
 import { useStages, useTransitions } from './api'
-import { AssigneeControl, PriorityControl, StatusControl } from './components/CardControls'
+import { AssigneeControl, PriorityControl, SeverityControl, StatusControl } from './components/CardControls'
 import { DraggableIssueCard, IssueCardView, type IssueCardProps } from './components/IssueCard'
 import { TransitionCommentDialog } from './components/TransitionCommentDialog'
 import { checkTransition, getAllowedTransitions, type TransitionContext } from './rules'
@@ -157,6 +157,7 @@ export function BoardPage() {
     return {
       status: <StatusControl issue={issue} ctx={ctxBase} />,
       priority: <PriorityControl issue={issue} editable={editable} />,
+      severity: <SeverityControl issue={issue} editable={editable} />,
       assignee: <AssigneeControl issue={issue} members={assignable} editable={editable} />,
     }
   }

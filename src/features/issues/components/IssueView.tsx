@@ -1,5 +1,5 @@
 import { format, formatDistanceToNow } from 'date-fns'
-import { Archive, ArchiveRestore, ArrowDown, ArrowUp, ChevronRight, Link2, X } from 'lucide-react'
+import { Archive, ArchiveRestore, ArrowDown, ArrowUp, ChevronRight, Link2, Plus, X } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { toast } from 'sonner'
@@ -7,6 +7,7 @@ import { ConfirmDialog } from '@/components/common/ConfirmDialog'
 import { MultiSelect } from '@/components/common/MultiSelect'
 import { UserLabel } from '@/components/common/UserAvatar'
 import { Button } from '@/components/ui/button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -37,15 +38,23 @@ import { RelatedIssues } from './RelatedIssues'
 type Save = (value: string) => Promise<boolean>
 
 /** Click-to-edit text block (multi-line). Ctrl+Enter saves, Esc cancels. */
-function EditableText({ label, value, editable, placeholder, onSave, heading = true }: {
+function EditableText({ label, value, editable, placeholder, onSave, heading = true, startEditing = false, onDismiss }: {
   label: string
   value: string
   editable: boolean
   placeholder: string
   onSave: Save
   heading?: boolean
+  /** Open straight into edit mode (used when a section is added). */
+  startEditing?: boolean
+  /** Called when editing is cancelled while the field is still empty. */
+  onDismiss?: () => void
 }) {
-  const [editing, setEditing] = useState(false)
+  const [editing, setEditingState] = useState(startEditing)
+  const setEditing = (on: boolean) => {
+    setEditingState(on)
+    if (!on && !value.trim()) onDismiss?.()
+  }
   const [draft, setDraft] = useState(value)
   const [saving, setSaving] = useState(false)
   if (!editable && !value.trim()) return null
@@ -142,6 +151,13 @@ function InlineInput({ value, editable, placeholder, label, onSave }: {
   )
 }
 
+type OptionalSection = 'steps_to_reproduce' | 'expected_result' | 'actual_result'
+const OPTIONAL_SECTIONS: Array<{ key: OptionalSection; label: string; placeholder: string }> = [
+  { key: 'steps_to_reproduce', label: 'Steps to reproduce', placeholder: '1. Go to …' },
+  { key: 'expected_result', label: 'Expected result', placeholder: 'What should happen?' },
+  { key: 'actual_result', label: 'Actual result', placeholder: 'What happens instead?' },
+]
+
 function Property({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="grid grid-cols-[104px_minmax(0,1fr)] items-center gap-2">
@@ -214,6 +230,11 @@ export function IssueView({ issue }: { issue: IssueListItem }) {
     return patch({ [field]: value }, `${label} updated`)
   }
 
+  // Optional sections stay hidden until they have content or the user adds one.
+  const [revealed, setRevealed] = useState<OptionalSection[]>([])
+  const optional = OPTIONAL_SECTIONS.filter((o) => issue[o.key].trim() || revealed.includes(o.key))
+  const missing = editable ? OPTIONAL_SECTIONS.filter((o) => !optional.includes(o)) : []
+
   const copyLink = async () => {
     await navigator.clipboard.writeText(`${window.location.origin}/issues/${issue.issue_key}`)
     toast.success('Link copied')
@@ -279,15 +300,24 @@ export function IssueView({ issue }: { issue: IssueListItem }) {
             <div className="grid gap-6">
               <EditableText label="Description" heading={false} value={issue.description} editable={editable} placeholder="Add a description…"
                 onSave={saveText('description', 'Description')} />
-              <EditableText label="Steps to reproduce" value={issue.steps_to_reproduce} editable={editable} placeholder="Add steps to reproduce…"
-                onSave={saveText('steps_to_reproduce', 'Steps')} />
-              <div className="grid gap-6 md:grid-cols-2">
-                <EditableText label="Expected result" value={issue.expected_result} editable={editable} placeholder="Add the expected result…"
-                  onSave={saveText('expected_result', 'Expected result')} />
-                <EditableText label="Actual result" value={issue.actual_result} editable={editable} placeholder="Add the actual result…"
-                  onSave={saveText('actual_result', 'Actual result')} />
-              </div>
-              <AttachmentsPanel issue={issue} role={role} userId={userId} members={memberMap} canUpload={!issue.archived_at} />
+              {optional.map((o) => (
+                <EditableText key={o.key} label={o.label} value={issue[o.key]} editable={editable} placeholder={o.placeholder}
+                  startEditing={!issue[o.key].trim()} onDismiss={() => setRevealed((prev) => prev.filter((k) => k !== o.key))}
+                  onSave={saveText(o.key, o.label)} />
+              ))}
+              {missing.length > 0 && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="ghost" size="sm" className="-ml-2 h-7 w-fit text-muted-foreground"><Plus /> Add details</Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="start">
+                    {missing.map((o) => (
+                      <DropdownMenuItem key={o.key} onSelect={() => setRevealed((prev) => [...prev, o.key])}>{o.label}</DropdownMenuItem>
+                    ))}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )}
+              <AttachmentsPanel plain issue={issue} role={role} userId={userId} members={memberMap} canUpload={!issue.archived_at} />
               <RelatedIssues issueId={issue.id} projectId={issue.project_id} canEdit={!issue.archived_at} />
               <section className="border-t pt-6">
                 <Tabs defaultValue="comments">
