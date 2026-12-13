@@ -127,11 +127,6 @@ function ProjectSettingsDialog({ project, onOpenChange }: { project: Project | n
               onCheckedChange={(v) => toggle({ allow_developer_create_issues: v }, 'Setting saved')} />
           </div>
           <div className="flex items-center justify-between gap-4">
-            <Label htmlFor="ps-devverify" className="grid gap-0.5">Developers can mark issues QA Passed<span className="text-xs font-normal text-muted-foreground">Off by default: QA verification is reserved for QA engineers and admins.</span></Label>
-            <Switch id="ps-devverify" checked={project.allow_developer_qa_verify}
-              onCheckedChange={(v) => toggle({ allow_developer_qa_verify: v }, 'Setting saved')} />
-          </div>
-          <div className="flex items-center justify-between gap-4">
             <Label htmlFor="ps-members" className="grid gap-0.5">Restrict to project members<span className="text-xs font-normal text-muted-foreground">Only admins and the members selected below can see this project.</span></Label>
             <Switch id="ps-members" checked={project.members_only}
               onCheckedChange={(v) => toggle({ members_only: v }, v ? 'Project restricted to members' : 'Project visible to the whole organization')} />

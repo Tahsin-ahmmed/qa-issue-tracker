@@ -4,7 +4,6 @@ import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { issue, members, renderWithProviders, stage, uuid } from '@/test/render'
-import type { WorkflowTransition } from '@/types/domain'
 import { AssigneeControl, PriorityControl, SeverityControl, StatusControl } from './CardControls'
 import { DraggableIssueCard } from './IssueCard'
 
@@ -21,14 +20,7 @@ function Board({ children }: { children: ReactNode }) {
 }
 
 const stages = [stage(20, 'QA Testing', 4), stage(21, 'Ready for QA', 3)]
-const transitions: WorkflowTransition[] = [
-  { id: 't', project_id: uuid(200), from_stage_id: uuid(20), to_stage_id: uuid(21), allowed_roles: ['admin', 'qa'], requires_comment: false },
-]
-const ctx = {
-  stages,
-  transitions,
-  role: 'qa' as const, userId: uuid(2), project: { allow_developer_qa_verify: false },
-}
+const ctx = { stages, role: 'developer' as const, userId: uuid(9) }
 
 function renderCard(editable = true) {
   const onOpen = vi.fn()
@@ -76,7 +68,7 @@ describe('card quick edits', () => {
     expect(onOpen).not.toHaveBeenCalled()
   })
 
-  it('moves status from the card using allowed transitions only', async () => {
+  it('moves status from the card', async () => {
     const onOpen = renderCard()
     await userEvent.click(screen.getByRole('button', { name: /Status: QA Testing/ }))
     await userEvent.click(await screen.findByRole('menuitem', { name: /Ready for QA/ }))

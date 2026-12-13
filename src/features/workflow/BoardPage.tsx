@@ -31,7 +31,7 @@ import { issueNavState } from '@/features/issues/navigation'
 import type { BoardOrder, DisplayProp, ViewOptions } from '@/features/issues/view-options'
 import { useProjectMembers } from '@/features/projects/api'
 import { useOpenCreateIssue } from '@/features/issues/CreateIssueProvider'
-import { useStages, useTransitions } from './api'
+import { useStages } from './api'
 import { AssigneeControl, PriorityControl, SeverityControl, StatusControl } from './components/CardControls'
 import { DraggableIssueCard, IssueCardView, type IssueCardProps } from './components/IssueCard'
 import { TransitionCommentDialog } from './components/TransitionCommentDialog'
@@ -105,7 +105,6 @@ export function BoardView({ options, mine, backTo }: {
   const { organization, role, project } = useWorkspace()
   const projectId = project?.id
   const stagesQuery = useStages(projectId)
-  const transitionsQuery = useTransitions(projectId)
   const issuesQuery = useBoardIssues(projectId)
   const { data: labels = [] } = useLabels(projectId)
   const { data: members = [], map: memberMap } = useMemberMap(organization.id)
@@ -140,10 +139,9 @@ export function BoardView({ options, mine, backTo }: {
   }, [projectId, queryClient])
 
   const stages = useMemo(() => stagesQuery.data ?? [], [stagesQuery.data])
-  const transitions = useMemo(() => transitionsQuery.data ?? [], [transitionsQuery.data])
   const labelMap = useMemo(() => new Map(labels.map((l) => [l.id, l])), [labels])
   const display = useMemo(() => new Set(options.props), [options.props])
-  const ctxBase: Omit<TransitionContext, 'issue'> = { stages, transitions, role, userId, project }
+  const ctxBase: Omit<TransitionContext, 'issue'> = { stages, role, userId }
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
@@ -226,12 +224,12 @@ export function BoardView({ options, mine, backTo }: {
     return <EmptyState icon={FolderPlus} title="No projects yet" description="Create a project to start using the board."
       action={<Button asChild><Link to="/projects">Go to projects</Link></Button>} />
   }
-  if (stagesQuery.isError || issuesQuery.isError || transitionsQuery.isError) {
-    return <ErrorState error={stagesQuery.error ?? issuesQuery.error ?? transitionsQuery.error}
-      onRetry={() => { stagesQuery.refetch(); issuesQuery.refetch(); transitionsQuery.refetch() }} />
+  if (stagesQuery.isError || issuesQuery.isError) {
+    return <ErrorState error={stagesQuery.error ?? issuesQuery.error}
+      onRetry={() => { stagesQuery.refetch(); issuesQuery.refetch() }} />
   }
 
-  const loading = stagesQuery.isLoading || issuesQuery.isLoading || transitionsQuery.isLoading
+  const loading = stagesQuery.isLoading || issuesQuery.isLoading
   const initialStage = stages.find((s) => s.is_initial)
   const allowCreate = canCreateIssue(role, project)
   const total = issuesQuery.data?.length ?? 0

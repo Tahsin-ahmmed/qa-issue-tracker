@@ -6,7 +6,6 @@ export const qk = {
   projects: (orgId: string) => ['orgs', orgId, 'projects'] as const,
   projectMembers: (projectId: string) => ['projects', projectId, 'members'] as const,
   stages: (projectId: string) => ['projects', projectId, 'stages'] as const,
-  transitions: (projectId: string) => ['projects', projectId, 'transitions'] as const,
   labels: (projectId: string) => ['projects', projectId, 'labels'] as const,
   orgLabels: (orgId: string) => ['orgs', orgId, 'labels'] as const,
   issues: () => ['issues'] as const,

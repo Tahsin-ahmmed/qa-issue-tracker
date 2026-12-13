@@ -49,27 +49,24 @@ test.describe.serial('API-level security', () => {
     expect(me?.role).toBe('developer')
   })
 
-  test('stage cannot be changed outside the transition RPC, and invalid transitions fail', async () => {
+  test('stage cannot be changed outside the transition RPC, and failing QA needs a reason', async () => {
     const { error: direct } = await qa.client.from('issues').update({ stage_id: stages['Closed'] }).eq('id', issueId)
     expect(direct).not.toBeNull()
-    const { error: jump } = await qa.client.rpc('transition_issue', { p_issue: issueId, p_to_stage: stages['Closed'] })
-    expect(jump?.message).toMatch(/not allowed/)
+    const { error: noReason } = await qa.client.rpc('transition_issue', { p_issue: issueId, p_to_stage: stages['QA Failed'] })
+    expect(noReason?.message).toMatch(/comment/)
     const { error: ok } = await qa.client.rpc('transition_issue', { p_issue: issueId, p_to_stage: stages['Assigned'] })
     expect(ok).toBeNull()
   })
 
-  test('developers cannot perform QA verification', async () => {
+  test('any project member can move an issue to any stage', async () => {
     for (const stage of ['In Development', 'Ready for QA']) {
       const { error } = await dev.client.rpc('transition_issue', { p_issue: issueId, p_to_stage: stages[stage] })
       expect(error).toBeNull()
     }
-    const { error: qaOnly } = await dev.client.rpc('transition_issue', { p_issue: issueId, p_to_stage: stages['QA Testing'] })
-    expect(qaOnly?.message).toMatch(/role is not allowed/)
-    await qa.client.rpc('transition_issue', { p_issue: issueId, p_to_stage: stages['QA Testing'] })
-    const { error: pass } = await dev.client.rpc('transition_issue', { p_issue: issueId, p_to_stage: stages['QA Passed'] })
-    expect(pass).not.toBeNull()
-    const { error: qaPass } = await qa.client.rpc('transition_issue', { p_issue: issueId, p_to_stage: stages['QA Passed'] })
-    expect(qaPass).toBeNull()
+    const { error: testing } = await dev.client.rpc('transition_issue', { p_issue: issueId, p_to_stage: stages['QA Testing'] })
+    expect(testing).toBeNull()
+    const { error: pass } = await qa.client.rpc('transition_issue', { p_issue: issueId, p_to_stage: stages['QA Passed'] })
+    expect(pass).toBeNull()
   })
 
   test('issue history cannot be tampered with', async () => {

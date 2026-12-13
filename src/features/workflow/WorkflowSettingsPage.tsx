@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod'
-import { ArrowDown, ArrowRight, ArrowUp, FolderPlus, Pencil, Plus, Star, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, FolderPlus, Pencil, Plus, Star, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { Controller, useForm } from 'react-hook-form'
 import { Link } from 'react-router'
@@ -14,7 +14,6 @@ import { EmptyState, ErrorState, NoAccess, TableSkeleton } from '@/components/co
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Checkbox } from '@/components/ui/checkbox'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -23,9 +22,9 @@ import { Switch } from '@/components/ui/switch'
 import { StageBadge } from '@/features/issues/components/Badges'
 import { useWorkspace } from '@/features/organizations/WorkspaceProvider'
 import { toUserMessage } from '@/lib/errors'
-import { canConfigureWorkflow, ROLE_LABELS } from '@/lib/permissions'
-import type { OrgRole, StageCategory, WorkflowStage, WorkflowTransition } from '@/types/domain'
-import { useStages, useTransitions, useWorkflowMutations, type StageInput } from './api'
+import { canConfigureWorkflow } from '@/lib/permissions'
+import type { StageCategory, WorkflowStage } from '@/types/domain'
+import { useStages, useWorkflowMutations, type StageInput } from './api'
 
 const CATEGORY_LABELS: Record<StageCategory, string> = { open: 'Open', in_progress: 'In progress', done: 'Done' }
 
@@ -116,63 +115,12 @@ function StageDialog({ stage, open, onOpenChange, onSave }: {
   )
 }
 
-const ROLES: OrgRole[] = ['admin', 'qa', 'developer']
-
-function TransitionRow({ t, stages, onUpdate, onDelete }: {
-  t: WorkflowTransition
-  stages: Map<string, WorkflowStage>
-  onUpdate: (patch: Partial<Pick<WorkflowTransition, 'allowed_roles' | 'requires_comment'>>) => void
-  onDelete: () => Promise<unknown>
-}) {
-  const from = stages.get(t.from_stage_id)
-  const to = stages.get(t.to_stage_id)
-  if (!from || !to) return null
-  return (
-    <li className="flex flex-wrap items-center gap-3 py-2.5">
-      <span className="flex min-w-[260px] flex-1 items-center gap-2">
-        <StageBadge name={from.name} color={from.color} />
-        <ArrowRight className="size-4 text-muted-foreground" aria-hidden />
-        <StageBadge name={to.name} color={to.color} />
-      </span>
-      <span className="flex items-center gap-3 text-sm" role="group" aria-label="Allowed roles">
-        {ROLES.map((r) => {
-          const id = `${t.id}-${r}`
-          const checked = r === 'admin' || t.allowed_roles.includes(r)
-          return (
-            <span key={r} className="flex items-center gap-1.5">
-              <Checkbox id={id} checked={checked} disabled={r === 'admin'}
-                onCheckedChange={(v) => {
-                  const next = v ? [...new Set([...t.allowed_roles, r])] : t.allowed_roles.filter((x) => x !== r)
-                  onUpdate({ allowed_roles: next.length ? next : ['admin'] })
-                }} />
-              <Label htmlFor={id} className="font-normal">{ROLE_LABELS[r]}</Label>
-            </span>
-          )
-        })}
-      </span>
-      <span className="flex items-center gap-2 text-sm">
-        <Switch id={`${t.id}-comment`} checked={t.requires_comment || to.qa_outcome === 'failed'} disabled={to.qa_outcome === 'failed'}
-          onCheckedChange={(v) => onUpdate({ requires_comment: v })} />
-        <Label htmlFor={`${t.id}-comment`} className="font-normal">Require comment</Label>
-      </span>
-      <ConfirmDialog
-        trigger={<Button variant="ghost" size="icon-sm" aria-label={`Remove transition ${from.name} to ${to.name}`}><Trash2 /></Button>}
-        title="Remove transition?" description={`Issues will no longer be able to move from ${from.name} to ${to.name}.`}
-        confirmLabel="Remove" destructive onConfirm={onDelete}
-      />
-    </li>
-  )
-}
-
 export function WorkflowSettingsPage() {
   const { role, project } = useWorkspace()
   const stagesQuery = useStages(project?.id)
-  const transitionsQuery = useTransitions(project?.id)
   const m = useWorkflowMutations(project?.id ?? '')
   const [editing, setEditing] = useState<WorkflowStage | null>(null)
   const [dialogOpen, setDialogOpen] = useState(false)
-  const [newFrom, setNewFrom] = useState('')
-  const [newTo, setNewTo] = useState('')
 
   if (!canConfigureWorkflow(role)) return <NoAccess message="Only admins can configure workflows." />
   if (!project) {
@@ -180,8 +128,6 @@ export function WorkflowSettingsPage() {
   }
 
   const stages = stagesQuery.data ?? []
-  const transitions = transitionsQuery.data ?? []
-  const stageMap = new Map(stages.map((s) => [s.id, s]))
   const run = async (p: Promise<unknown>, success?: string) => {
     try {
       await p
@@ -196,19 +142,15 @@ export function WorkflowSettingsPage() {
     ids.splice(index + delta, 0, item)
     void run(m.reorder.mutateAsync(ids))
   }
-  const sortedTransitions = [...transitions].sort((a, b) =>
-    (stageMap.get(a.from_stage_id)?.position ?? 0) - (stageMap.get(b.from_stage_id)?.position ?? 0) ||
-    (stageMap.get(a.to_stage_id)?.position ?? 0) - (stageMap.get(b.to_stage_id)?.position ?? 0))
-  const exists = transitions.some((t) => t.from_stage_id === newFrom && t.to_stage_id === newTo)
 
   return (
     <div className="mx-auto grid max-w-5xl gap-6">
-      <PageHeader title="Workflow settings" description={`Stages and allowed transitions for ${project.name} (${project.key}).`} />
+      <PageHeader title="Workflow settings" description={`Workflow stages for ${project.name} (${project.key}).`} />
 
       <Card>
         <CardHeader>
           <CardTitle className="text-base">Stages</CardTitle>
-          <CardDescription>Each stage is a column on the board. Order them in the sequence issues usually flow.</CardDescription>
+          <CardDescription>Each stage is a column on the board. Order them in the sequence issues usually flow. Anyone on the project can move an issue to any stage; the Activity tab records who moved it and when.</CardDescription>
           <CardAction>
             <Button size="sm" onClick={() => { setEditing(null); setDialogOpen(true) }}><Plus /> Add stage</Button>
           </CardAction>
@@ -242,7 +184,7 @@ export function WorkflowSettingsPage() {
                   <ConfirmDialog
                     trigger={<Button variant="ghost" size="icon-sm" disabled={s.is_initial} aria-label={`Delete ${s.name}`}><Trash2 /></Button>}
                     title={`Delete "${s.name}"?`}
-                    description="Stages that still contain issues cannot be deleted. Transitions to and from this stage are removed."
+                    description="Stages that still contain issues cannot be deleted."
                     confirmLabel="Delete" destructive
                     onConfirm={() => run(m.deleteStage.mutateAsync(s.id), 'Stage deleted')}
                   />
@@ -253,51 +195,6 @@ export function WorkflowSettingsPage() {
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Transitions</CardTitle>
-          <CardDescription>
-            Only these moves are allowed. Admins can always perform a configured transition. Developers can only move issues assigned to them,
-            and can't mark issues QA Passed unless the project allows it.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="grid gap-4">
-          <div className="flex flex-wrap items-end gap-2 rounded-md border bg-muted/30 p-3">
-            <div className="grid gap-1.5">
-              <Label htmlFor="t-from">From</Label>
-              <Select value={newFrom} onValueChange={setNewFrom}>
-                <SelectTrigger id="t-from" className="w-[190px]"><SelectValue placeholder="Select stage" /></SelectTrigger>
-                <SelectContent>{stages.map((s) => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}</SelectContent>
-              </Select>
-            </div>
-            <ArrowRight className="mb-2.5 size-4 text-muted-foreground" aria-hidden />
-            <div className="grid gap-1.5">
-              <Label htmlFor="t-to">To</Label>
-              <Select value={newTo} onValueChange={setNewTo}>
-                <SelectTrigger id="t-to" className="w-[190px]"><SelectValue placeholder="Select stage" /></SelectTrigger>
-                <SelectContent>{stages.filter((s) => s.id !== newFrom).map((s) => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}</SelectContent>
-              </Select>
-            </div>
-            <Button disabled={!newFrom || !newTo || newFrom === newTo || exists || m.addTransition.isPending}
-              onClick={() => run(m.addTransition.mutateAsync({ from_stage_id: newFrom, to_stage_id: newTo, allowed_roles: ['admin', 'qa', 'developer'], requires_comment: false })
-                .then(() => { setNewFrom(''); setNewTo('') }), 'Transition added')}>
-              <Plus /> Add transition
-            </Button>
-            {exists && <span className="text-xs text-muted-foreground">This transition already exists.</span>}
-          </div>
-          {transitionsQuery.isLoading ? <TableSkeleton rows={5} columns={3} /> : sortedTransitions.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No transitions: issues cannot change stage.</p>
-          ) : (
-            <ul className="divide-y">
-              {sortedTransitions.map((t) => (
-                <TransitionRow key={t.id} t={t} stages={stageMap}
-                  onUpdate={(patch) => void run(m.updateTransition.mutateAsync({ id: t.id, patch }))}
-                  onDelete={() => run(m.deleteTransition.mutateAsync(t.id), 'Transition removed')} />
-              ))}
-            </ul>
-          )}
-        </CardContent>
-      </Card>
 
       <StageDialog stage={editing} open={dialogOpen} onOpenChange={setDialogOpen} onSave={async (input) => {
         try {

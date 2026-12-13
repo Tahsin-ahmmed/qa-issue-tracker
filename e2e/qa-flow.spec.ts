@@ -90,10 +90,6 @@ test.describe.serial('QA workflow acceptance flow', () => {
 
     await transition(page, /Stage: Assigned/, 'In Development')
     await transition(page, /Stage: In Development/, 'Ready for QA')
-    // QA-only transitions are not offered to developers.
-    await page.getByRole('button', { name: /Stage: Ready for QA/ }).click()
-    await expect(page.getByText(/No transitions available/)).toBeVisible()
-    await page.keyboard.press('Escape')
     await logout(page)
   })
 

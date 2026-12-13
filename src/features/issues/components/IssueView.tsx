@@ -21,7 +21,7 @@ import { useWorkspace } from '@/features/organizations/WorkspaceProvider'
 import { useProjectMembers } from '@/features/projects/api'
 import { useLabels } from '@/features/projects/labels-api'
 import { TransitionMenu } from '@/features/workflow/components/TransitionMenu'
-import { useStages, useTransitions } from '@/features/workflow/api'
+import { useStages } from '@/features/workflow/api'
 import { toUserMessage } from '@/lib/errors'
 import { canArchiveIssue, canEditIssue } from '@/lib/permissions'
 import { cn } from '@/lib/utils'
@@ -182,7 +182,6 @@ export function IssueView({ issue }: { issue: IssueListItem }) {
   const { data: projectMembers = [] } = useProjectMembers(project?.members_only ? project.id : null)
   const { data: labels = [] } = useLabels(issue.project_id)
   const { data: stages = [] } = useStages(issue.project_id)
-  const { data: transitions = [] } = useTransitions(issue.project_id)
   const { data: comments = [] } = useComments(issue.id)
   const update = useUpdateIssue()
   const setLabels = useSetIssueLabels()
@@ -343,7 +342,7 @@ export function IssueView({ issue }: { issue: IssueListItem }) {
             <h2 className="mb-3 text-xs font-semibold tracking-wide text-muted-foreground uppercase">Properties</h2>
             <dl className="grid gap-2.5">
               <Property label="Status">
-                <TransitionMenu issue={issue} ctx={{ stages, transitions, role, userId, project }} />
+                <TransitionMenu issue={issue} ctx={{ stages, role, userId }} />
               </Property>
               <Property label="Priority">
                 {editable ? (

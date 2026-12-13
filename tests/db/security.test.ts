@@ -278,55 +278,31 @@ describe('workflow transitions', () => {
   const move = (user: UserContext, stage: string, comment?: string) =>
     user.rpc<Issue>('transition_issue', { p_issue: issue.id, p_to_stage: stages[stage], p_comment: comment ?? null })
 
-  it('rejects transitions that are not configured', async () => {
-    await expect(move(qaA, 'Closed')).rejects.toThrow(/not allowed by the project workflow/)
-    await expect(move(qaA, 'QA Passed')).rejects.toThrow(/not allowed by the project workflow/)
+  it('lets any project member move an issue to any stage, and records who did it', async () => {
+    expect((await move(dev2A, 'QA Testing')).stage_id).toBe(stages['QA Testing']) // not assigned to dev2A
+    expect((await move(devA, 'Closed')).stage_id).toBe(stages['Closed'])
+    expect((await move(qaA, 'Reported')).stage_id).toBe(stages['Reported'])
+    const h = await qaA.query<{ actor_id: string; old_value: string; new_value: string }>(
+      `select actor_id, old_value, new_value from public.issue_history
+        where issue_id = $1 and action in ('stage_changed', 'reopened') order by id`, [issue.id])
+    expect(h.slice(-3)).toEqual([
+      { actor_id: dev2A.id, old_value: 'Reported', new_value: 'QA Testing' },
+      { actor_id: devA.id, old_value: 'QA Testing', new_value: 'Closed' },
+      { actor_id: qaA.id, old_value: 'Closed', new_value: 'Reported' },
+    ])
   })
 
-  it('lets admins move to any stage of the project, but not QA', async () => {
-    const other = await createIssue(qaA, web.id, { p_title: 'Admin correction target' })
-    const moveOther = (user: UserContext, stage: string, comment?: string) =>
-      user.rpc<Issue>('transition_issue', { p_issue: other.id, p_to_stage: stages[stage], p_comment: comment ?? null })
-    await expect(moveOther(qaA, 'Closed')).rejects.toThrow(/not allowed by the project workflow/)
-    expect((await moveOther(adminA, 'Closed')).stage_id).toBe(stages['Closed'])
-    await expect(moveOther(adminA, 'QA Failed')).rejects.toThrow(/comment explaining/)
-    expect((await moveOther(adminA, 'QA Failed', 'Still broken on Safari')).stage_id).toBe(stages['QA Failed'])
-  })
-
-  it('rejects target stages from another project', async () => {
+  it('rejects target stages from another project and moves by outsiders', async () => {
     const apiStages = await stageMap(adminA, api.id)
     await expect(
       qaA.rpc('transition_issue', { p_issue: issue.id, p_to_stage: apiStages['Assigned'] }),
     ).rejects.toThrow(/does not belong to this project/)
-  })
-
-  it('stops developers moving issues that are not assigned to them', async () => {
-    await expect(move(dev2A, 'Assigned')).rejects.toThrow(/assigned to them/)
-  })
-
-  it('lets the assigned developer move the issue to Ready for QA', async () => {
-    await move(qaA, 'Assigned')
-    await move(devA, 'In Development')
-    const ready = await move(devA, 'Ready for QA')
-    expect(ready.stage_id).toBe(stages['Ready for QA'])
-  })
-
-  it('allows moving one step backward and forward again', async () => {
-    const back = await move(devA, 'In Development')
-    expect(back.stage_id).toBe(stages['In Development'])
-    const history = await qaA.query<{ action: string }>(
-      "select action from public.issue_history where issue_id = $1 and action = 'stage_changed'", [issue.id])
-    expect(history.length).toBeGreaterThanOrEqual(4)
-    await move(devA, 'Ready for QA')
-  })
-
-  it('reserves QA-only transitions for QA/admin roles', async () => {
-    await expect(move(devA, 'QA Testing')).rejects.toThrow(/role is not allowed/)
-    await move(qaA, 'QA Testing')
+    await expect(move(adminB, 'Assigned')).rejects.toThrow(/Issue not found/)
+    await expect(move(qaA, 'Reported')).rejects.toThrow(/already in this stage/)
   })
 
   it('requires a reason to fail QA and records it', async () => {
-    await expect(move(qaA, 'QA Failed')).rejects.toThrow(/comment explaining this transition is required/)
+    await expect(move(devA, 'QA Failed')).rejects.toThrow(/comment explaining this transition is required/)
     await move(qaA, 'QA Failed', 'Total still excludes tax')
     const h = await qaA.one<{ action: string; metadata: { reason: string } }>(
       `select action, metadata from public.issue_history where issue_id = $1 and action = 'qa_failed'`, [issue.id])
@@ -336,35 +312,21 @@ describe('workflow transitions', () => {
     expect(c).toEqual({ body: 'Total still excludes tax', author_id: qaA.id })
   })
 
-  it('prevents developers from QA verification unless the project allows it', async () => {
-    await move(devA, 'In Development')
-    await move(devA, 'Ready for QA')
-    await move(qaA, 'QA Testing')
-    // Even if an admin opens the transition to developers, the project setting still applies.
-    await adminA.query(`update public.workflow_transitions set allowed_roles = '{admin,qa,developer}'
-                        where from_stage_id = $1 and to_stage_id = $2`, [stages['QA Testing'], stages['QA Passed']])
-    await expect(move(devA, 'QA Passed')).rejects.toThrow(/cannot mark issues as QA Passed/)
-    await adminA.query(`update public.workflow_transitions set allowed_roles = '{admin,qa}'
-                        where from_stage_id = $1 and to_stage_id = $2`, [stages['QA Testing'], stages['QA Passed']])
-  })
-
-  it('records the verifier when QA passes', async () => {
-    const passed = await move(qaA, 'QA Passed')
-    expect(passed.verified_by).toBe(qaA.id)
+  it('records the verifier when QA passes, whoever passes it', async () => {
+    const passed = await move(devA, 'QA Passed')
+    expect(passed.verified_by).toBe(devA.id)
     const h = await qaA.query<{ action: string; actor_id: string }>(
       `select action, actor_id from public.issue_history where issue_id = $1 and action = 'qa_passed'`, [issue.id])
-    expect(h).toEqual([{ action: 'qa_passed', actor_id: qaA.id }])
+    expect(h).toEqual([{ action: 'qa_passed', actor_id: devA.id }])
   })
 
-  it('records reopening in history', async () => {
+  it('records reopening in history and clears verification', async () => {
     await move(qaA, 'Closed')
-    await expect(move(devA, 'Reported', 'still broken')).rejects.toThrow(/role is not allowed/)
-    await expect(move(qaA, 'Reported')).rejects.toThrow(/comment/)
-    const reopened = await move(qaA, 'Reported', 'Regressed in build 1.4.2')
+    const reopened = await move(qaA, 'Reported')
     expect(reopened.verified_by).toBeNull()
-    const h = await qaA.one<{ old_value: string; new_value: string }>(
-      `select old_value, new_value from public.issue_history where issue_id = $1 and action = 'reopened'`, [issue.id])
-    expect(h).toEqual({ old_value: 'Closed', new_value: 'Reported' })
+    const h = await qaA.query<{ old_value: string; new_value: string }>(
+      `select old_value, new_value from public.issue_history where issue_id = $1 and action = 'reopened' order by id desc limit 1`, [issue.id])
+    expect(h).toEqual([{ old_value: 'Closed', new_value: 'Reported' }])
   })
 
   it('blocks transitions on archived issues and restricts archiving', async () => {
