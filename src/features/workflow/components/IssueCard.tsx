@@ -1,10 +1,10 @@
 import { useDraggable } from '@dnd-kit/core'
-import { formatDistanceToNowStrict } from 'date-fns'
+import { format } from 'date-fns'
 import { memo, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { UserAvatar } from '@/components/common/UserAvatar'
 import { LabelList, PriorityBadge, SeverityIndicator } from '@/features/issues/components/Badges'
-import { displayName } from '@/features/issues/format'
+import { displayName, shortAge } from '@/features/issues/format'
 import { cn } from '@/lib/utils'
 import type { IssueListItem, Label, Profile } from '@/types/domain'
 
@@ -36,8 +36,8 @@ export const IssueCardView = memo(function IssueCardView({ issue, labels, assign
           {controls?.status}
           {controls?.priority ?? <PriorityBadge priority={issue.priority} />}
         </span>
-        <span className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
-          <span title={new Date(issue.updated_at).toLocaleString()}>{formatDistanceToNowStrict(new Date(issue.updated_at))}</span>
+        <span className="flex shrink-0 items-center gap-1.5 text-[11px] whitespace-nowrap text-muted-foreground">
+          <span className="tabular-nums" title={`Updated ${format(new Date(issue.updated_at), 'PP p')}`}>{shortAge(issue.updated_at)}</span>
           {controls?.assignee ?? (
             <span title={assignee ? displayName(assignee) : 'Unassigned'}>
               <UserAvatar profile={assignee ?? null} size="sm" />
