@@ -54,7 +54,7 @@ function Column({ stage, issues, labels, members, canDrag, dropState, onQuickCre
     <section
       aria-label={`${stage.name} column, ${issues.length} issues`}
       className={cn(
-        'flex w-72 shrink-0 flex-col rounded-lg border bg-muted/50 transition-colors',
+        'flex max-h-full w-72 shrink-0 flex-col rounded-lg border bg-muted/50 transition-colors',
         dropState === 'allowed' && 'border-primary/40 bg-accent/60',
         dropState === 'allowed' && isOver && 'border-primary bg-accent',
         dropState === 'blocked' && 'opacity-50',
@@ -239,7 +239,7 @@ export function BoardView({ options, mine, backTo }: {
   const visibleStages = options.showEmptyColumns || activeIssue ? stages : stages.filter((st) => (byStage.get(st.id)?.length ?? 0) > 0)
 
   return (
-    <div className="flex h-[calc(100svh-12.5rem)] min-h-[480px] flex-col gap-4">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4">
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative w-full sm:w-60">
           <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
@@ -271,7 +271,7 @@ export function BoardView({ options, mine, backTo }: {
         <EmptyState icon={KanbanSquare} title="This project has no workflow stages" description="An admin can configure stages in Workflow Settings." />
       ) : (
         <DndContext sensors={sensors} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setActiveIssue(null)}>
-          <div className="flex flex-1 gap-3 overflow-x-auto pb-2" role="region" aria-label="Issue board">
+          <div className="flex min-h-0 flex-1 gap-3 overflow-x-auto pb-2" role="region" aria-label="Issue board">
             {visibleStages.map((stage) => (
               <Column
                 key={stage.id}

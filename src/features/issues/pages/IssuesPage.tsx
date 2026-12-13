@@ -135,7 +135,8 @@ export function IssuesPage({ scope = 'all' }: { scope?: IssueScope }) {
     : resolved.project === 'all' ? `Every project in ${organization.name}` : projects.find((p) => p.id === resolved.project)?.name
 
   return (
-    <div className="grid gap-4">
+    // On the board the page fills the screen exactly (below the header and main padding); only the columns scroll.
+    <div className={board ? 'flex h-[calc(100svh-10rem)] min-h-[420px] min-w-0 flex-col gap-4 md:h-[calc(100svh-6.5rem)]' : 'grid gap-4'}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-xl font-semibold tracking-tight">{mine ? 'My issues' : 'All issues'}</h2>
