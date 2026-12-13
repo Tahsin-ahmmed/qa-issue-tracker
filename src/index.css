@@ -91,6 +91,8 @@
     @apply bg-background text-foreground;
     }
   html {
+    /* Slightly denser UI: everything is sized in rem, so this scales text and spacing together (16px -> 15px). */
+    font-size: 15px;
     @apply font-sans;
     }
 }
