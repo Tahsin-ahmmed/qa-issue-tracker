@@ -201,7 +201,7 @@ export function ProjectsPage() {
                 {p.issue_counter} issue{p.issue_counter === 1 ? '' : 's'} reported · created {format(new Date(p.created_at), 'MMM d, yyyy')}
               </CardContent>
               <CardFooter className="gap-2">
-                <Button variant="outline" size="sm" onClick={() => { setProject(p.id); navigate('/board') }}><KanbanSquare /> Open board</Button>
+                <Button variant="outline" size="sm" onClick={() => { setProject(p.id); navigate('/issues?view=board') }}><KanbanSquare /> Open board</Button>
                 {p.id !== current?.id && <Button variant="ghost" size="sm" onClick={() => setProject(p.id)}>Make current</Button>}
                 {admin && <Button variant="ghost" size="icon-sm" className="ml-auto" onClick={() => setSettingsFor(p.id)} aria-label={`${p.name} settings`}><Settings2 /></Button>}
               </CardFooter>

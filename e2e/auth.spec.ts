@@ -5,7 +5,7 @@ import { login, logout } from './helpers'
 test.describe('authentication', () => {
   test('unauthenticated users are redirected to login', async ({ page }) => {
     requireSupabase()
-    for (const path of ['/dashboard', '/issues', '/board', '/settings/members']) {
+    for (const path of ['/dashboard', '/issues', '/my-issues', '/board', '/settings/members']) {
       await page.goto(path)
       await expect(page).toHaveURL(/\/login\?next=/)
     }

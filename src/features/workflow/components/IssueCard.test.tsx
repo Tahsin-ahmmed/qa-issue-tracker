@@ -25,6 +25,18 @@ describe('IssueCardView', () => {
     expect(screen.getAllByTitle('Dana Dev').length).toBeGreaterThan(0)
   })
 
+  it('shows only the chosen display properties', () => {
+    renderWithProviders(
+      <IssueCardView issue={issue()} labels={new Map(labels.map((l) => [l.id, l]))} assignee={members[0].profile} display={new Set(['priority'])} />,
+    )
+    expect(screen.getByText('High')).toBeInTheDocument()
+    expect(screen.getByText('Login button does nothing')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'WEB-0007' })).not.toBeInTheDocument()
+    expect(screen.queryByText('UI')).not.toBeInTheDocument()
+    expect(screen.queryByTitle('Severity: Critical')).not.toBeInTheDocument()
+    expect(screen.queryByTitle('Dana Dev')).not.toBeInTheDocument()
+  })
+
   it('marks unassigned issues', () => {
     renderWithProviders(<IssueCardView issue={issue({ assignee_id: null, label_ids: [] })} labels={new Map()} assignee={null} />)
     expect(screen.getAllByTitle('Unassigned').length).toBeGreaterThan(0)

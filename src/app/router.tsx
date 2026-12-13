@@ -37,7 +37,8 @@ export const router = createBrowserRouter([
     children: [
       { index: true, element: <Navigate to="/dashboard" replace /> },
       { path: 'dashboard', handle: h('Dashboard'), element: lazyPage(() => import('@/features/dashboard/DashboardPage'), 'DashboardPage') },
-      { path: 'board', handle: h('Issue Board', { projectScoped: true }), element: lazyPage(() => import('@/features/workflow/BoardPage'), 'BoardPage') },
+      { path: 'board', element: <Navigate to="/issues?view=board" replace /> },
+      { path: 'my-issues', handle: h('My Issues'), element: lazyPage(() => import('@/features/issues/pages/IssuesPage'), 'MyIssuesPage') },
       { path: 'issues', handle: h('All Issues'), element: lazyPage(() => import('@/features/issues/pages/IssuesPage'), 'IssuesPage') },
       { path: 'issues/new', handle: h('New Issue', { section: 'Issues' }), element: lazyPage(() => import('@/features/issues/pages/CreateIssuePage'), 'CreateIssuePage') },
       { path: 'issues/:issueKey', handle: h('Issue details', { section: 'Issues' }), element: lazyPage(() => import('@/features/issues/pages/IssueDetailPage'), 'IssueDetailPage') },

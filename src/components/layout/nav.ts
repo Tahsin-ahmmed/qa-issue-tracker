@@ -1,5 +1,5 @@
 import {
-  GitBranch, KanbanSquare, LayoutDashboard, ListTodo, FolderKanban, Settings, Tags, Users, UserCog, type LucideIcon,
+  CircleUserRound, GitBranch, LayoutDashboard, ListTodo, FolderKanban, Settings, Tags, Users, UserCog, type LucideIcon,
 } from 'lucide-react'
 import type { OrgRole } from '@/types/domain'
 
@@ -12,7 +12,7 @@ export interface NavItem {
 
 export const MAIN_NAV: NavItem[] = [
   { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { to: '/board', label: 'Issue Board', icon: KanbanSquare },
+  { to: '/my-issues', label: 'My Issues', icon: CircleUserRound },
   { to: '/issues', label: 'All Issues', icon: ListTodo },
   { to: '/projects', label: 'Projects', icon: FolderKanban },
   { to: '/team', label: 'Team', icon: Users },

@@ -14,7 +14,7 @@ import { countActiveFilters, DEFAULT_FILTERS, type IssueFilters } from '../filte
 
 const CATEGORY_LABELS: Record<StageCategory, string> = { open: 'Open', in_progress: 'In progress', done: 'Done' }
 
-export function IssueFilterBar({ filters, onChange, projects, stages, labels, members, singleProject }: {
+export function IssueFilterBar({ filters, onChange, projects, stages, labels, members, singleProject, lockedPerson }: {
   filters: IssueFilters
   onChange: (patch: Partial<IssueFilters>) => void
   projects: Project[]
@@ -22,6 +22,8 @@ export function IssueFilterBar({ filters, onChange, projects, stages, labels, me
   labels: Array<Label & { projectKey?: string }>
   members: Member[]
   singleProject: boolean
+  /** Hide a person filter that the page already fixes (e.g. My issues). */
+  lockedPerson?: 'assignee' | 'reporter'
 }) {
   const [search, setSearch] = useState(filters.search)
   // Re-sync the input when the URL changes externally (e.g. back/forward, clear filters).
@@ -67,8 +69,10 @@ export function IssueFilterBar({ filters, onChange, projects, stages, labels, me
         options={PRIORITIES.map((p) => ({ value: p, label: PRIORITY_META[p].label }))} />
       <MultiSelect className="w-[140px]" placeholder="Severity" value={filters.severities} onChange={(v) => set({ severities: v as IssueFilters['severities'] })}
         options={SEVERITIES.map((s) => ({ value: s, label: SEVERITY_META[s].label }))} />
-      <MultiSelect className="w-[150px]" placeholder="Assignee" value={filters.assignees} onChange={(assignees) => set({ assignees })}
-        options={[{ value: 'unassigned', label: 'Unassigned' }, ...memberOptions]} />
+      {lockedPerson !== 'assignee' && (
+        <MultiSelect className="w-[150px]" placeholder="Assignee" value={filters.assignees} onChange={(assignees) => set({ assignees })}
+          options={[{ value: 'unassigned', label: 'Unassigned' }, ...memberOptions]} />
+      )}
       <MultiSelect className="w-[140px]" placeholder="Label" value={filters.labels} onChange={(v) => set({ labels: v })}
         options={labels.map((l) => ({ value: l.id, label: l.projectKey ? `${l.name} · ${l.projectKey}` : l.name }))} />
 
@@ -79,10 +83,12 @@ export function IssueFilterBar({ filters, onChange, projects, stages, labels, me
           </Button>
         </PopoverTrigger>
         <PopoverContent className="grid w-80 gap-3" align="start">
-          <div className="grid gap-1.5">
-            <UiLabel>Reporter</UiLabel>
-            <MultiSelect placeholder="Any reporter" value={filters.reporters} onChange={(reporters) => set({ reporters })} options={memberOptions} />
-          </div>
+          {lockedPerson !== 'reporter' && (
+            <div className="grid gap-1.5">
+              <UiLabel>Reporter</UiLabel>
+              <MultiSelect placeholder="Any reporter" value={filters.reporters} onChange={(reporters) => set({ reporters })} options={memberOptions} />
+            </div>
+          )}
           <div className="grid gap-1.5">
             <UiLabel htmlFor="f-env">Environment contains</UiLabel>
             <Input id="f-env" value={filters.environment} onChange={(e) => set({ environment: e.target.value })} placeholder="e.g. Chrome" />

@@ -28,6 +28,7 @@ import { cn } from '@/lib/utils'
 import type { IssueListItem, Label, Member, WorkflowStage } from '@/types/domain'
 import { assignableMembers } from '@/features/issues/components/AssigneeSelect'
 import { issueNavState } from '@/features/issues/navigation'
+import type { BoardOrder, DisplayProp, ViewOptions } from '@/features/issues/view-options'
 import { useProjectMembers } from '@/features/projects/api'
 import { useOpenCreateIssue } from '@/features/issues/CreateIssueProvider'
 import { useStages, useTransitions } from './api'
@@ -36,7 +37,7 @@ import { DraggableIssueCard, IssueCardView, type IssueCardProps } from './compon
 import { TransitionCommentDialog } from './components/TransitionCommentDialog'
 import { checkTransition, getAllowedTransitions, type TransitionContext } from './rules'
 
-function Column({ stage, issues, labels, members, canDrag, dropState, onQuickCreate, onOpen, controls }: {
+function Column({ stage, issues, labels, members, canDrag, dropState, onQuickCreate, onOpen, controls, display }: {
   stage: WorkflowStage
   issues: IssueListItem[]
   labels: Map<string, Label>
@@ -46,6 +47,7 @@ function Column({ stage, issues, labels, members, canDrag, dropState, onQuickCre
   onQuickCreate?: () => void
   onOpen: (issue: IssueListItem) => void
   controls: (issue: IssueListItem) => IssueCardProps['controls']
+  display: ReadonlySet<DisplayProp>
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: stage.id, data: { stage } })
   return (
@@ -74,7 +76,7 @@ function Column({ stage, issues, labels, members, canDrag, dropState, onQuickCre
         ) : (
           issues.map((issue) => (
             <DraggableIssueCard key={issue.id} issue={issue} labels={labels}
-              assignee={issue.assignee_id ? members.get(issue.assignee_id)?.profile : null} draggable={canDrag(issue)} onOpen={onOpen} controls={controls(issue)} />
+              assignee={issue.assignee_id ? members.get(issue.assignee_id)?.profile : null} draggable={canDrag(issue)} onOpen={onOpen} controls={controls(issue)} display={display} />
           ))
         )}
       </div>
@@ -82,7 +84,22 @@ function Column({ stage, issues, labels, members, canDrag, dropState, onQuickCre
   )
 }
 
-export function BoardPage() {
+function compareCards(a: IssueListItem, b: IssueListItem, order: BoardOrder) {
+  switch (order) {
+    case 'updated': return b.updated_at.localeCompare(a.updated_at)
+    case 'created': return b.created_at.localeCompare(a.created_at)
+    case 'due': return (a.due_date ?? '9999').localeCompare(b.due_date ?? '9999') || comparePriority(a.priority, b.priority)
+    default: return comparePriority(a.priority, b.priority) || b.updated_at.localeCompare(a.updated_at)
+  }
+}
+
+/** Kanban view of the current project. Used by the All issues and My issues pages. */
+export function BoardView({ options, mine, backTo }: {
+  options: ViewOptions
+  /** Limit to issues assigned to / reported by the current user. */
+  mine?: 'assigned' | 'reported'
+  backTo: { label: string; to: string }
+}) {
   const userId = useUserId()
   const queryClient = useQueryClient()
   const { organization, role, project } = useWorkspace()
@@ -125,31 +142,33 @@ export function BoardPage() {
   const stages = useMemo(() => stagesQuery.data ?? [], [stagesQuery.data])
   const transitions = useMemo(() => transitionsQuery.data ?? [], [transitionsQuery.data])
   const labelMap = useMemo(() => new Map(labels.map((l) => [l.id, l])), [labels])
+  const display = useMemo(() => new Set(options.props), [options.props])
   const ctxBase: Omit<TransitionContext, 'issue'> = { stages, transitions, role, userId, project }
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
     return (issuesQuery.data ?? []).filter((i) =>
       (!q || i.title.toLowerCase().includes(q) || i.issue_key.toLowerCase().includes(q)) &&
+      (mine !== 'assigned' || i.assignee_id === userId) && (mine !== 'reported' || i.reporter_id === userId) &&
       (assignee === 'all' || (assignee === 'unassigned' ? !i.assignee_id : i.assignee_id === assignee)) &&
       (priorities.length === 0 || priorities.includes(i.priority)) &&
       (labelFilter.length === 0 || i.label_ids.some((id) => labelFilter.includes(id))))
-  }, [issuesQuery.data, search, assignee, priorities, labelFilter])
+  }, [issuesQuery.data, search, assignee, priorities, labelFilter, mine, userId])
 
   const byStage = useMemo(() => {
     const map = new Map<string, IssueListItem[]>(stages.map((s) => [s.id, []]))
     for (const issue of filtered) map.get(issue.stage_id)?.push(issue)
     for (const list of map.values()) {
-      list.sort((a, b) => comparePriority(a.priority, b.priority) || b.updated_at.localeCompare(a.updated_at))
+      list.sort((a, b) => compareCards(a, b, options.boardOrder))
     }
     return map
-  }, [filtered, stages])
+  }, [filtered, stages, options.boardOrder])
 
   // Opens the issue full-page; ↑/↓ there walk the cards in board order (columns left to right).
   const openIssue = (issue: IssueListItem) => {
     if (Date.now() - lastDragAt.current < 300) return // ignore the click that ends a drag
     const keys = stages.flatMap((s) => (byStage.get(s.id) ?? []).map((i) => i.issue_key))
-    navigate(`/issues/${issue.issue_key}`, { state: issueNavState(keys, { label: 'Board', to: '/board' }) })
+    navigate(`/issues/${issue.issue_key}`, { state: issueNavState(keys, backTo) })
   }
   const assignable = assignableMembers(members, project, projectMembers)
   const cardControls = (issue: IssueListItem): IssueCardProps['controls'] => {
@@ -216,15 +235,17 @@ export function BoardPage() {
   const initialStage = stages.find((s) => s.is_initial)
   const allowCreate = canCreateIssue(role, project)
   const total = issuesQuery.data?.length ?? 0
+  // Empty columns can be hidden, but every column is shown while dragging so it can be a drop target.
+  const visibleStages = options.showEmptyColumns || activeIssue ? stages : stages.filter((st) => (byStage.get(st.id)?.length ?? 0) > 0)
 
   return (
-    <div className="flex h-[calc(100svh-7.5rem)] min-h-[480px] flex-col gap-4">
+    <div className="flex h-[calc(100svh-12.5rem)] min-h-[480px] flex-col gap-4">
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative w-full sm:w-60">
           <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
           <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Filter cards…" className="pl-8" aria-label="Filter cards" />
         </div>
-        <Select value={assignee} onValueChange={setAssignee}>
+        {mine !== 'assigned' && <Select value={assignee} onValueChange={setAssignee}>
           <SelectTrigger className="h-9 w-[170px]" aria-label="Assignee filter"><SelectValue /></SelectTrigger>
           <SelectContent>
             <SelectItem value="all">All assignees</SelectItem>
@@ -234,7 +255,7 @@ export function BoardPage() {
               <SelectItem key={m.user_id} value={m.user_id}>{displayName(m.profile)}</SelectItem>
             ))}
           </SelectContent>
-        </Select>
+        </Select>}
         <MultiSelect className="w-[140px]" placeholder="Priority" value={priorities} onChange={setPriorities}
           options={PRIORITIES.map((p) => ({ value: p, label: PRIORITY_META[p].label }))} />
         <MultiSelect className="w-[140px]" placeholder="Label" value={labelFilter} onChange={setLabelFilter}
@@ -242,9 +263,6 @@ export function BoardPage() {
         <span className="text-sm text-muted-foreground">
           {filtered.length} of {total} issues{total >= BOARD_LIMIT && ` (showing latest ${BOARD_LIMIT})`}
         </span>
-        {allowCreate && (
-          <Button className="ml-auto" onClick={() => openCreateIssue(project.id)} title="New issue (C)"><Plus /> New issue</Button>
-        )}
       </div>
 
       {loading ? (
@@ -254,7 +272,7 @@ export function BoardPage() {
       ) : (
         <DndContext sensors={sensors} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setActiveIssue(null)}>
           <div className="flex flex-1 gap-3 overflow-x-auto pb-2" role="region" aria-label="Issue board">
-            {stages.map((stage) => (
+            {visibleStages.map((stage) => (
               <Column
                 key={stage.id}
                 stage={stage}
@@ -265,13 +283,14 @@ export function BoardPage() {
                 dropState={!allowedTargets ? 'idle' : allowedTargets.has(stage.id) ? 'allowed' : stage.id === activeIssue?.stage_id ? 'idle' : 'blocked'}
                 onOpen={openIssue}
                 controls={cardControls}
+                display={display}
                 onQuickCreate={allowCreate && stage.id === initialStage?.id ? () => openCreateIssue(project.id) : undefined}
               />
             ))}
           </div>
           <DragOverlay>
             {activeIssue && (
-              <IssueCardView issue={activeIssue} labels={labelMap} overlay
+              <IssueCardView issue={activeIssue} labels={labelMap} overlay display={display}
                 assignee={activeIssue.assignee_id ? memberMap.get(activeIssue.assignee_id)?.profile : null} />
             )}
           </DragOverlay>
