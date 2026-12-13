@@ -1,6 +1,6 @@
 import { useDraggable } from '@dnd-kit/core'
 import { formatDistanceToNowStrict } from 'date-fns'
-import { memo } from 'react'
+import { memo, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { UserAvatar } from '@/components/common/UserAvatar'
 import { LabelList, PriorityBadge, SeverityIndicator } from '@/features/issues/components/Badges'
@@ -15,9 +15,11 @@ export interface IssueCardProps {
   draggable?: boolean
   overlay?: boolean
   onOpen?: (issue: IssueListItem) => void
+  /** Interactive replacements for the read-only status/priority/assignee display. */
+  controls?: { status?: ReactNode; priority?: ReactNode; assignee?: ReactNode }
 }
 
-export const IssueCardView = memo(function IssueCardView({ issue, labels, assignee, overlay, className }: IssueCardProps & { className?: string }) {
+export const IssueCardView = memo(function IssueCardView({ issue, labels, assignee, overlay, controls, className }: IssueCardProps & { className?: string }) {
   return (
     <div className={cn('rounded-lg border bg-card p-3 text-left shadow-xs', overlay && 'rotate-1 shadow-lg ring-2 ring-primary/40', className)}>
       <div className="mb-1.5 flex items-center justify-between gap-2">
@@ -30,12 +32,17 @@ export const IssueCardView = memo(function IssueCardView({ issue, labels, assign
       <p className="mb-2 line-clamp-3 text-sm leading-snug font-medium">{issue.title}</p>
       <div className="mb-2"><LabelList ids={issue.label_ids} labels={labels} max={3} /></div>
       <div className="flex items-center justify-between gap-2">
-        <PriorityBadge priority={issue.priority} />
+        <span className="flex min-w-0 items-center gap-1.5">
+          {controls?.status}
+          {controls?.priority ?? <PriorityBadge priority={issue.priority} />}
+        </span>
         <span className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
           <span title={new Date(issue.updated_at).toLocaleString()}>{formatDistanceToNowStrict(new Date(issue.updated_at))}</span>
-          <span title={assignee ? displayName(assignee) : 'Unassigned'}>
-            <UserAvatar profile={assignee ?? null} size="sm" />
-          </span>
+          {controls?.assignee ?? (
+            <span title={assignee ? displayName(assignee) : 'Unassigned'}>
+              <UserAvatar profile={assignee ?? null} size="sm" />
+            </span>
+          )}
         </span>
       </div>
     </div>

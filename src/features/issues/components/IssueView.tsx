@@ -1,13 +1,12 @@
 import { format, formatDistanceToNow } from 'date-fns'
-import { Archive, ArchiveRestore, ArrowLeft, Copy, Maximize2, X } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
-import { Link, useNavigate } from 'react-router'
+import { Archive, ArchiveRestore, ArrowDown, ArrowUp, ChevronRight, Link2, X } from 'lucide-react'
+import { useEffect, useState, type ReactNode } from 'react'
+import { Link, useLocation, useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { ConfirmDialog } from '@/components/common/ConfirmDialog'
 import { MultiSelect } from '@/components/common/MultiSelect'
 import { UserLabel } from '@/components/common/UserAvatar'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -31,6 +30,7 @@ import { PRIORITIES, SEVERITIES } from '../constants'
 import { ActivityTimeline } from './ActivityTimeline'
 import { AssigneeSelect, assignableMembers } from './AssigneeSelect'
 import { LabelChip, PriorityBadge, SeverityIndicator } from './Badges'
+import { neighbours, readIssueNav } from '../navigation'
 import { useIssueRealtime } from '../realtime'
 import { RelatedIssues } from './RelatedIssues'
 
@@ -142,22 +142,24 @@ function InlineInput({ value, editable, placeholder, label, onSave }: {
   )
 }
 
-function Property({ label, children, inline }: { label: string; children: ReactNode; inline?: boolean }) {
+function Property({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className={cn(inline ? 'grid grid-cols-[120px_minmax(0,1fr)] items-center gap-3' : 'grid gap-1')}>
+    <div className="grid grid-cols-[104px_minmax(0,1fr)] items-center gap-2">
       <dt className="text-xs font-medium text-muted-foreground">{label}</dt>
       <dd className="min-w-0 text-sm">{children}</dd>
     </div>
   )
 }
 
-export function IssueView({ issue, variant, onClose }: {
-  issue: IssueListItem
-  variant: 'page' | 'panel'
-  onClose?: () => void
-}) {
+function isTypingTarget(target: EventTarget | null) {
+  return Boolean((target as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable="true"], [role="dialog"], [role="menu"], [role="listbox"]'))
+}
+
+/** Full-page issue view: breadcrumb + previous/next bar, content on the left, properties on the right. */
+export function IssueView({ issue }: { issue: IssueListItem }) {
   const userId = useUserId()
   const navigate = useNavigate()
+  const location = useLocation()
   const { organization, role, projects } = useWorkspace()
   const project = projects.find((p) => p.id === issue.project_id) ?? null
   const { data: members = [], map: memberMap } = useMemberMap(organization.id)
@@ -171,7 +173,25 @@ export function IssueView({ issue, variant, onClose }: {
   const archive = useArchiveIssue()
   useIssueRealtime(issue.id)
 
-  const panel = variant === 'panel'
+  const nav = readIssueNav(location.state)
+  const position = neighbours(nav, issue.issue_key)
+  const from = nav?.from ?? { label: 'Issues', to: '/issues' }
+  const go = (key: string | null) => key && navigate(`/issues/${key}`, { state: location.state, replace: true })
+
+  // J / K (or ↓ / ↑ with Alt) step through the list the issue was opened from; Esc returns to it.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || isTypingTarget(e.target)) return
+      const down = e.key === 'j' || (e.altKey && e.key === 'ArrowDown')
+      const up = e.key === 'k' || (e.altKey && e.key === 'ArrowUp')
+      if (down && position?.next) { e.preventDefault(); go(position.next) }
+      else if (up && position?.prev) { e.preventDefault(); go(position.prev) }
+      else if (e.key === 'Escape' && !e.altKey) navigate(from.to)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
+
   const editable = canEditIssue(role, issue, userId)
   const labelMap = new Map(labels.map((l) => [l.id, l]))
   const reporter = issue.reporter_id ? memberMap.get(issue.reporter_id)?.profile : null
@@ -199,189 +219,177 @@ export function IssueView({ issue, variant, onClose }: {
     toast.success('Link copied')
   }
 
-  const archiveButton = canArchiveIssue(role, issue, userId) && (
-    issue.archived_at ? (
-      <Button variant="outline" size="sm" onClick={() => archive.mutate({ issueId: issue.id, archived: false }, {
-        onSuccess: () => toast.success('Issue restored'), onError: (e) => toast.error(toUserMessage(e)),
-      })}><ArchiveRestore /> Restore</Button>
-    ) : (
-      <ConfirmDialog
-        trigger={panel
-          ? <Button variant="ghost" size="icon-sm" aria-label="Archive" title="Archive"><Archive /></Button>
-          : <Button variant="outline" size="sm"><Archive /> Archive</Button>}
-        title={`Archive ${issue.issue_key}?`}
-        description="Archived issues are hidden from the board and lists, and cannot change stage. You can restore them later."
-        confirmLabel="Archive"
-        onConfirm={() => archive.mutateAsync({ issueId: issue.id, archived: true }).then(
-          () => { toast.success('Issue archived'); onClose?.() },
-          (e) => { toast.error(toUserMessage(e)) },
-        )}
-      />
-    )
-  )
-
-  const properties = (
-    <dl className={cn('grid', panel ? 'gap-3' : 'gap-4')}>
-      <Property inline={panel} label="Status">
-        <TransitionMenu issue={issue} ctx={{ stages, transitions, role, userId, project }} />
-      </Property>
-      <Property inline={panel} label="Assignee">
-        {editable ? (
-          <AssigneeSelect members={assignable} value={issue.assignee_id} className={panel ? 'h-8' : undefined}
-            onChange={(v) => void patch({ assignee_id: v }, v ? 'Assignee updated' : 'Issue unassigned')} />
-        ) : (
-          <UserLabel profile={issue.assignee_id ? memberMap.get(issue.assignee_id)?.profile : null} />
-        )}
-      </Property>
-      <Property inline={panel} label="Priority">
-        {editable ? (
-          <Select value={issue.priority} onValueChange={(v) => void patch({ priority: v as Priority }, 'Priority updated')}>
-            <SelectTrigger className={cn('w-full', panel && 'h-8')} aria-label="Priority"><SelectValue /></SelectTrigger>
-            <SelectContent>{PRIORITIES.map((p) => <SelectItem key={p} value={p}><PriorityBadge priority={p} /></SelectItem>)}</SelectContent>
-          </Select>
-        ) : <PriorityBadge priority={issue.priority} />}
-      </Property>
-      <Property inline={panel} label="Severity">
-        {editable ? (
-          <Select value={issue.severity} onValueChange={(v) => void patch({ severity: v as Severity }, 'Severity updated')}>
-            <SelectTrigger className={cn('w-full', panel && 'h-8')} aria-label="Severity"><SelectValue /></SelectTrigger>
-            <SelectContent>{SEVERITIES.map((s) => <SelectItem key={s} value={s}><SeverityIndicator severity={s} /></SelectItem>)}</SelectContent>
-          </Select>
-        ) : <SeverityIndicator severity={issue.severity} />}
-      </Property>
-      <Property inline={panel} label="Labels">
-        {editable ? (
-          <MultiSelect className={cn('w-full', panel && 'h-8')} placeholder="No labels" label="Labels" value={issue.label_ids}
-            options={labels.map((l) => ({ value: l.id, label: l.name }))}
-            onChange={(ids) => setLabels.mutate({ issueId: issue.id, labelIds: ids }, { onError: (e) => toast.error(toUserMessage(e)) })} />
-        ) : issue.label_ids.length === 0 ? <span className="text-muted-foreground">None</span> : null}
-        {issue.label_ids.length > 0 && (
-          <div className="mt-2 flex flex-wrap gap-1">
-            {issue.label_ids.map((id) => labelMap.get(id)).filter(Boolean).map((l) => <LabelChip key={l!.id} label={l!} />)}
-          </div>
-        )}
-      </Property>
-      <Property inline={panel} label="Due date">
-        {editable ? (
-          <Input type="date" aria-label="Due date" className="h-8" value={issue.due_date ?? ''}
-            onChange={(e) => void patch({ due_date: e.target.value || null }, e.target.value ? 'Due date updated' : 'Due date cleared')} />
-        ) : issue.due_date ? format(new Date(`${issue.due_date}T00:00:00`), 'PP') : <span className="text-muted-foreground">—</span>}
-      </Property>
-      <Property inline={panel} label="Environment">
-        <InlineInput value={issue.environment} editable={editable} label="Environment" placeholder="e.g. Chrome / Windows / staging"
-          onSave={saveText('environment', 'Environment')} />
-      </Property>
-      <Property inline={panel} label="Found in version">
-        <InlineInput value={issue.found_in_version} editable={editable} label="Found in version" placeholder="e.g. 2.4.1"
-          onSave={saveText('found_in_version', 'Version')} />
-      </Property>
-      <Property inline={panel} label="Fixed in version">
-        <InlineInput value={issue.fixed_in_version} editable={editable} label="Fixed in version" placeholder="—"
-          onSave={saveText('fixed_in_version', 'Fixed version')} />
-      </Property>
-      <Property inline={panel} label="Reporter"><UserLabel profile={reporter} fallback="Former member" /></Property>
-      {issue.verified_at && (
-        <Property inline={panel} label="QA verified">
-          <UserLabel profile={verifier} fallback="Former member" />
-          <span className="mt-1 block text-xs text-muted-foreground">{format(new Date(issue.verified_at), 'PPp')}</span>
-        </Property>
-      )}
-      <Property inline={panel} label="Created">{format(new Date(issue.created_at), 'PPp')}</Property>
-      <Property inline={panel} label="Updated">{formatDistanceToNow(new Date(issue.updated_at), { addSuffix: true })}</Property>
-    </dl>
-  )
-
-  const content = (
-    <div className="grid gap-5">
-      <EditableText label="Description" value={issue.description} editable={editable} placeholder="Add a description…"
-        onSave={saveText('description', 'Description')} />
-      <EditableText label="Steps to reproduce" value={issue.steps_to_reproduce} editable={editable} placeholder="Add steps to reproduce…"
-        onSave={saveText('steps_to_reproduce', 'Steps')} />
-      <div className={cn('grid gap-5', !panel && 'md:grid-cols-2')}>
-        <EditableText label="Expected result" value={issue.expected_result} editable={editable} placeholder="Add the expected result…"
-          onSave={saveText('expected_result', 'Expected result')} />
-        <EditableText label="Actual result" value={issue.actual_result} editable={editable} placeholder="Add the actual result…"
-          onSave={saveText('actual_result', 'Actual result')} />
-      </div>
-    </div>
-  )
-
-  const discussion = (
-    <Tabs defaultValue="comments">
-      <TabsList>
-        <TabsTrigger value="comments">Comments ({comments.length})</TabsTrigger>
-        <TabsTrigger value="activity">Activity</TabsTrigger>
-      </TabsList>
-      <TabsContent value="comments" className="pt-4">
-        <CommentsPanel issueId={issue.id} role={role} userId={userId} members={memberMap} canComment />
-      </TabsContent>
-      <TabsContent value="activity" className="pt-4">
-        <ActivityTimeline issueId={issue.id} members={memberMap} />
-      </TabsContent>
-    </Tabs>
-  )
-
-  const archivedBanner = issue.archived_at && (
-    <div className="mb-4 rounded-md border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800">
-      This issue was archived {formatDistanceToNow(new Date(issue.archived_at), { addSuffix: true })}. It is read-only until restored.
-    </div>
-  )
-
-  if (panel) {
-    return (
-      <div className="flex h-full min-h-0 flex-col">
-        <div className="flex items-center gap-2 border-b px-5 py-3">
-          <span className="font-mono text-sm text-muted-foreground">{issue.issue_key}</span>
-          <span className="truncate text-sm text-muted-foreground">· {issue.project_name}</span>
-          <div className="ml-auto flex items-center gap-1">
-            <Button variant="ghost" size="icon-sm" aria-label="Copy link" title="Copy link" onClick={copyLink}><Copy /></Button>
-            <Button variant="ghost" size="icon-sm" aria-label="Open full page" title="Open full page" asChild>
-              <Link to={`/issues/${issue.issue_key}`}><Maximize2 /></Link>
-            </Button>
-            {archiveButton}
-            <Button variant="ghost" size="icon-sm" aria-label="Close" onClick={onClose}><X /></Button>
-          </div>
-        </div>
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
-          {archivedBanner}
-          <EditableTitle value={issue.title} editable={editable} onSave={saveText('title', 'Title')} className="mb-4 text-xl" />
-          <div className="mb-6 rounded-lg border p-4">{properties}</div>
-          <div className="mb-6">{content}</div>
-          <div className="mb-6"><AttachmentsPanel issue={issue} role={role} userId={userId} members={memberMap} canUpload={!issue.archived_at} /></div>
-          <div className="mb-6"><RelatedIssues issueId={issue.id} projectId={issue.project_id} canEdit={!issue.archived_at} /></div>
-          {discussion}
-        </div>
-      </div>
-    )
-  }
-
   return (
-    <div className="mx-auto max-w-7xl">
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        <Button variant="ghost" size="sm" onClick={() => (window.history.length > 1 ? navigate(-1) : navigate('/issues'))}>
-          <ArrowLeft /> Back
-        </Button>
-        <span className="font-mono text-sm text-muted-foreground">{issue.issue_key}</span>
-        <span className="text-sm text-muted-foreground">· {issue.project_name}</span>
-        <div className="ml-auto flex flex-wrap gap-2">
-          <Button variant="outline" size="sm" onClick={copyLink}><Copy /> Copy link</Button>
-          {archiveButton}
+    <div className="-mx-4 -my-6 flex min-h-[calc(100svh-3.5rem)] flex-col bg-background lg:-mx-6">
+      {/* Top bar: breadcrumb + list navigation */}
+      <div className="sticky top-14 z-20 flex items-center gap-2 border-b bg-background/95 px-4 py-2 backdrop-blur lg:px-6">
+        <nav aria-label="Issue breadcrumb" className="flex min-w-0 flex-1 items-center gap-1.5 text-sm">
+          <span className="inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2 py-0.5">
+            <span className="font-mono text-xs text-muted-foreground">{project?.key ?? issue.project_key}</span>
+            <span className="max-w-[140px] truncate">{issue.project_name}</span>
+          </span>
+          <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+          <Link to={from.to} className="shrink-0 text-muted-foreground hover:text-foreground hover:underline">{from.label}</Link>
+          <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+          <span className="shrink-0 font-mono text-xs text-muted-foreground">{issue.issue_key}</span>
+          <span className="min-w-0 truncate font-medium">{issue.title}</span>
+        </nav>
+        <div className="flex shrink-0 items-center gap-1">
+          {position && (
+            <>
+              <span className="mr-1 text-sm text-muted-foreground tabular-nums" aria-live="polite">{position.index + 1} / {position.total}</span>
+              <Button variant="ghost" size="icon-sm" aria-label="Next issue (J)" title="Next issue (J)" disabled={!position.next} onClick={() => go(position.next)}><ArrowDown /></Button>
+              <Button variant="ghost" size="icon-sm" aria-label="Previous issue (K)" title="Previous issue (K)" disabled={!position.prev} onClick={() => go(position.prev)}><ArrowUp /></Button>
+              <span className="mx-1 h-5 w-px bg-border" aria-hidden />
+            </>
+          )}
+          <Button variant="ghost" size="icon-sm" aria-label="Copy link" title="Copy link" onClick={copyLink}><Link2 /></Button>
+          {canArchiveIssue(role, issue, userId) && (
+            issue.archived_at ? (
+              <Button variant="ghost" size="icon-sm" aria-label="Restore" title="Restore" onClick={() => archive.mutate({ issueId: issue.id, archived: false }, {
+                onSuccess: () => toast.success('Issue restored'), onError: (e) => toast.error(toUserMessage(e)),
+              })}><ArchiveRestore /></Button>
+            ) : (
+              <ConfirmDialog
+                trigger={<Button variant="ghost" size="icon-sm" aria-label="Archive" title="Archive"><Archive /></Button>}
+                title={`Archive ${issue.issue_key}?`}
+                description="Archived issues are hidden from the board and lists, and cannot change stage. You can restore them later."
+                confirmLabel="Archive"
+                onConfirm={() => archive.mutateAsync({ issueId: issue.id, archived: true }).then(
+                  () => { toast.success('Issue archived'); navigate(from.to) },
+                  (e) => { toast.error(toUserMessage(e)) },
+                )}
+              />
+            )
+          )}
+          <Button variant="ghost" size="icon-sm" aria-label="Close (Esc)" title="Close (Esc)" onClick={() => navigate(from.to)}><X /></Button>
         </div>
       </div>
-      {archivedBanner}
-      <EditableTitle value={issue.title} editable={editable} onSave={saveText('title', 'Title')} className="mb-6 text-2xl" />
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
-        <div className="grid min-w-0 content-start gap-6">
-          <Card><CardContent>{content}</CardContent></Card>
-          <AttachmentsPanel issue={issue} role={role} userId={userId} members={memberMap} canUpload={!issue.archived_at} />
-          <RelatedIssues issueId={issue.id} projectId={issue.project_id} canEdit={!issue.archived_at} />
-          <Card><CardContent>{discussion}</CardContent></Card>
-        </div>
-        <aside className="grid content-start gap-4">
-          <Card>
-            <CardHeader><CardTitle className="text-sm">Details</CardTitle></CardHeader>
-            <CardContent>{properties}</CardContent>
-          </Card>
+
+      <div className="grid flex-1 lg:grid-cols-[minmax(0,1fr)_340px]">
+        {/* Main content */}
+        <main className="min-w-0 px-4 py-8 lg:px-12">
+          <div className="mx-auto max-w-3xl">
+            {issue.archived_at && (
+              <div className="mb-4 rounded-md border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800">
+                This issue was archived {formatDistanceToNow(new Date(issue.archived_at), { addSuffix: true })}. It is read-only until restored.
+              </div>
+            )}
+            <EditableTitle value={issue.title} editable={editable} onSave={saveText('title', 'Title')} className="mb-4 text-2xl md:text-[1.75rem]" />
+            <div className="grid gap-6">
+              <EditableText label="Description" heading={false} value={issue.description} editable={editable} placeholder="Add a description…"
+                onSave={saveText('description', 'Description')} />
+              <EditableText label="Steps to reproduce" value={issue.steps_to_reproduce} editable={editable} placeholder="Add steps to reproduce…"
+                onSave={saveText('steps_to_reproduce', 'Steps')} />
+              <div className="grid gap-6 md:grid-cols-2">
+                <EditableText label="Expected result" value={issue.expected_result} editable={editable} placeholder="Add the expected result…"
+                  onSave={saveText('expected_result', 'Expected result')} />
+                <EditableText label="Actual result" value={issue.actual_result} editable={editable} placeholder="Add the actual result…"
+                  onSave={saveText('actual_result', 'Actual result')} />
+              </div>
+              <AttachmentsPanel issue={issue} role={role} userId={userId} members={memberMap} canUpload={!issue.archived_at} />
+              <RelatedIssues issueId={issue.id} projectId={issue.project_id} canEdit={!issue.archived_at} />
+              <section className="border-t pt-6">
+                <Tabs defaultValue="comments">
+                  <TabsList>
+                    <TabsTrigger value="comments">Comments ({comments.length})</TabsTrigger>
+                    <TabsTrigger value="activity">Activity</TabsTrigger>
+                  </TabsList>
+                  <TabsContent value="comments" className="pt-4">
+                    <CommentsPanel issueId={issue.id} role={role} userId={userId} members={memberMap} canComment />
+                  </TabsContent>
+                  <TabsContent value="activity" className="pt-4">
+                    <ActivityTimeline issueId={issue.id} members={memberMap} />
+                  </TabsContent>
+                </Tabs>
+              </section>
+            </div>
+          </div>
+        </main>
+
+        {/* Properties sidebar */}
+        <aside className="border-t bg-muted/20 px-4 py-6 lg:border-t-0 lg:border-l lg:px-5" aria-label="Properties">
+          <div className="lg:sticky lg:top-[6.5rem]">
+            <h2 className="mb-3 text-xs font-semibold tracking-wide text-muted-foreground uppercase">Properties</h2>
+            <dl className="grid gap-2.5">
+              <Property label="Status">
+                <TransitionMenu issue={issue} ctx={{ stages, transitions, role, userId, project }} />
+              </Property>
+              <Property label="Priority">
+                {editable ? (
+                  <Select value={issue.priority} onValueChange={(v) => void patch({ priority: v as Priority }, 'Priority updated')}>
+                    <SelectTrigger className="h-8 w-full" aria-label="Priority"><SelectValue /></SelectTrigger>
+                    <SelectContent>{PRIORITIES.map((p) => <SelectItem key={p} value={p}><PriorityBadge priority={p} /></SelectItem>)}</SelectContent>
+                  </Select>
+                ) : <PriorityBadge priority={issue.priority} />}
+              </Property>
+              <Property label="Severity">
+                {editable ? (
+                  <Select value={issue.severity} onValueChange={(v) => void patch({ severity: v as Severity }, 'Severity updated')}>
+                    <SelectTrigger className="h-8 w-full" aria-label="Severity"><SelectValue /></SelectTrigger>
+                    <SelectContent>{SEVERITIES.map((s) => <SelectItem key={s} value={s}><SeverityIndicator severity={s} /></SelectItem>)}</SelectContent>
+                  </Select>
+                ) : <SeverityIndicator severity={issue.severity} />}
+              </Property>
+              <Property label="Assignee">
+                {editable ? (
+                  <AssigneeSelect members={assignable} value={issue.assignee_id} className="h-8"
+                    onChange={(v) => void patch({ assignee_id: v }, v ? 'Assignee updated' : 'Issue unassigned')} />
+                ) : (
+                  <UserLabel profile={issue.assignee_id ? memberMap.get(issue.assignee_id)?.profile : null} />
+                )}
+              </Property>
+              <Property label="Labels">
+                {editable ? (
+                  <MultiSelect className="h-8 w-full" placeholder="Add labels" label="Labels" value={issue.label_ids}
+                    options={labels.map((l) => ({ value: l.id, label: l.name }))}
+                    onChange={(ids) => setLabels.mutate({ issueId: issue.id, labelIds: ids }, { onError: (e) => toast.error(toUserMessage(e)) })} />
+                ) : issue.label_ids.length === 0 ? <span className="text-muted-foreground">None</span> : null}
+              </Property>
+              {issue.label_ids.length > 0 && (
+                <div className="flex flex-wrap gap-1 pl-[112px]">
+                  {issue.label_ids.map((id) => labelMap.get(id)).filter(Boolean).map((l) => <LabelChip key={l!.id} label={l!} />)}
+                </div>
+              )}
+              <Property label="Due date">
+                {editable ? (
+                  <Input type="date" aria-label="Due date" className="h-8" value={issue.due_date ?? ''}
+                    onChange={(e) => void patch({ due_date: e.target.value || null }, e.target.value ? 'Due date updated' : 'Due date cleared')} />
+                ) : issue.due_date ? format(new Date(`${issue.due_date}T00:00:00`), 'PP') : <span className="text-muted-foreground">—</span>}
+              </Property>
+            </dl>
+
+            <h2 className="mt-6 mb-3 text-xs font-semibold tracking-wide text-muted-foreground uppercase">Environment</h2>
+            <dl className="grid gap-2.5">
+              <Property label="Environment">
+                <InlineInput value={issue.environment} editable={editable} label="Environment" placeholder="Browser / OS / env"
+                  onSave={saveText('environment', 'Environment')} />
+              </Property>
+              <Property label="Found in">
+                <InlineInput value={issue.found_in_version} editable={editable} label="Found in version" placeholder="e.g. 2.4.1"
+                  onSave={saveText('found_in_version', 'Version')} />
+              </Property>
+              <Property label="Fixed in">
+                <InlineInput value={issue.fixed_in_version} editable={editable} label="Fixed in version" placeholder="—"
+                  onSave={saveText('fixed_in_version', 'Fixed version')} />
+              </Property>
+            </dl>
+
+            <h2 className="mt-6 mb-3 text-xs font-semibold tracking-wide text-muted-foreground uppercase">Details</h2>
+            <dl className="grid gap-2.5">
+              <Property label="Reporter"><UserLabel profile={reporter} fallback="Former member" /></Property>
+              {issue.verified_at && (
+                <Property label="QA verified">
+                  <span className="grid gap-0.5">
+                    <UserLabel profile={verifier} fallback="Former member" />
+                    <span className="text-xs text-muted-foreground">{format(new Date(issue.verified_at), 'PPp')}</span>
+                  </span>
+                </Property>
+              )}
+              <Property label="Created">{format(new Date(issue.created_at), 'PP p')}</Property>
+              <Property label="Updated">{formatDistanceToNow(new Date(issue.updated_at), { addSuffix: true })}</Property>
+            </dl>
+          </div>
         </aside>
       </div>
     </div>

@@ -1,5 +1,5 @@
 import { ArrowRight, ChevronDown } from 'lucide-react'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import {
@@ -13,7 +13,12 @@ import { getAllowedTransitions, type TransitionContext } from '../rules'
 import { TransitionCommentDialog } from './TransitionCommentDialog'
 
 /** Shows the current stage and only the transitions the user may perform. */
-export function TransitionMenu({ issue, ctx }: { issue: IssueListItem; ctx: Omit<TransitionContext, 'issue'> }) {
+export function TransitionMenu({ issue, ctx, trigger }: {
+  issue: IssueListItem
+  ctx: Omit<TransitionContext, 'issue'>
+  /** Custom trigger element (e.g. a compact chip on a board card). */
+  trigger?: ReactNode
+}) {
   const mutation = useTransitionIssue()
   const [pending, setPending] = useState<WorkflowStage | null>(null)
   const allowed = getAllowedTransitions({ ...ctx, issue })
@@ -32,10 +37,10 @@ export function TransitionMenu({ issue, ctx }: { issue: IssueListItem; ctx: Omit
     <>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="outline" className="w-full justify-between" disabled={mutation.isPending} aria-label={`Stage: ${issue.stage_name}. Change stage`}>
+          {trigger ?? <Button variant="outline" className="w-full justify-between" disabled={mutation.isPending} aria-label={`Stage: ${issue.stage_name}. Change stage`}>
             <StageBadge name={issue.stage_name} color={issue.stage_color} className="border-0 px-0" />
             <ChevronDown className="opacity-60" aria-hidden />
-          </Button>
+          </Button>}
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" className="w-64">
           <DropdownMenuLabel>Move to…</DropdownMenuLabel>

@@ -22,6 +22,7 @@ import { EXPORT_LIMIT, fetchIssuesForExport, useIssueList, type ResolvedIssueFil
 import { LabelList, PriorityBadge, SeverityIndicator, StageBadge } from '../components/Badges'
 import { IssueFilterBar } from '../components/IssueFilterBar'
 import { useOpenCreateIssue } from '../CreateIssueProvider'
+import { issueNavState } from '../navigation'
 import { PAGE_SIZE_OPTIONS, PRIORITY_META, SEVERITY_META } from '../constants'
 import { parseFilters, serializeFilters, type IssueFilters, type SortColumn } from '../filters'
 import { displayName } from '../format'
@@ -99,6 +100,7 @@ export function IssuesPage() {
   }
 
   const rows = query.data?.rows ?? []
+  const navState = issueNavState(rows.map((r) => r.issue_key), { label: 'Issues', to: `/issues${params.toString() ? `?${params}` : ''}` })
   const total = query.data?.total ?? 0
   const openCreateIssue = useOpenCreateIssue()
   const allowCreate = projects.some((p) => canCreateIssue(role, p))
@@ -151,9 +153,9 @@ export function IssuesPage() {
                 {rows.map((issue) => {
                   const assignee = issue.assignee_id ? memberMap.get(issue.assignee_id)?.profile : null
                   return (
-                    <TableRow key={issue.id} className="cursor-pointer" onClick={() => navigate(`/issues/${issue.issue_key}`)}>
+                    <TableRow key={issue.id} className="cursor-pointer" onClick={() => navigate(`/issues/${issue.issue_key}`, { state: navState })}>
                       <TableCell className="pl-4 font-mono text-xs text-muted-foreground">
-                        <Link to={`/issues/${issue.issue_key}`} onClick={(e) => e.stopPropagation()} className="hover:text-primary hover:underline">{issue.issue_key}</Link>
+                        <Link to={`/issues/${issue.issue_key}`} state={navState} onClick={(e) => e.stopPropagation()} className="hover:text-primary hover:underline">{issue.issue_key}</Link>
                       </TableCell>
                       <TableCell className="max-w-[420px]">
                         <div className="truncate font-medium">{issue.title}</div>

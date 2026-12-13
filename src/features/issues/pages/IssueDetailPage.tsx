@@ -28,5 +28,5 @@ export function IssueDetailPage() {
         action={<Button asChild variant="outline"><Link to="/issues">Back to issues</Link></Button>} />
     )
   }
-  return <IssueView issue={query.data} variant="page" />
+  return <IssueView key={query.data.id} issue={query.data} />
 }
