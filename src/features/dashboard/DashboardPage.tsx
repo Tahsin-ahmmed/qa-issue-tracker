@@ -1,6 +1,6 @@
-import { formatDistanceToNow, startOfDay, subDays } from 'date-fns'
+import { startOfDay, subDays } from 'date-fns'
 import {
-  AlertTriangle, Bug, CheckCircle2, CircleDot, Clock, FlaskConical, Hourglass, Lock, XCircle, type LucideIcon,
+  AlertTriangle, ArrowRight, Bug, CheckCircle2, CircleDot, Clock, FlaskConical, Hourglass, Lock, XCircle, type LucideIcon,
 } from 'lucide-react'
 import { useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
@@ -14,7 +14,7 @@ import { useUserId } from '@/features/auth/AuthProvider'
 import { PriorityBadge, StageBadge } from '@/features/issues/components/Badges'
 import { PRIORITY_META } from '@/features/issues/constants'
 import { endOfDayIso, startOfDayIso } from '@/features/issues/filters'
-import { displayName } from '@/features/issues/format'
+import { displayName, shortAge } from '@/features/issues/format'
 import { describeHistory } from '@/features/issues/history-format'
 import { useMemberMap } from '@/features/organizations/api'
 import { useWorkspace } from '@/features/organizations/WorkspaceProvider'
@@ -41,10 +41,39 @@ function StatTile({ label, value, icon: Icon, tone, to }: { label: string; value
 
 function ListCard({ title, children, empty }: { title: string; children: ReactNode; empty: boolean }) {
   return (
-    <Card className="gap-3">
+    <Card className="min-w-0 gap-3">
       <CardHeader><CardTitle className="text-sm">{title}</CardTitle></CardHeader>
-      <CardContent>{empty ? <p className="text-sm text-muted-foreground">Nothing yet.</p> : <ul className="grid gap-2.5">{children}</ul>}</CardContent>
+      <CardContent className="min-w-0">
+        {empty ? <p className="text-sm text-muted-foreground">Nothing yet.</p> : <ul className="-mx-2 grid grid-cols-[minmax(0,1fr)] gap-0.5">{children}</ul>}
+      </CardContent>
     </Card>
+  )
+}
+
+/** One compact row: key + title on one line (truncated), details and a short age below. */
+function ActivityRow({ issue, time, children }: {
+  issue: { issue_key: string; title: string } | null
+  time: string
+  children: ReactNode
+}) {
+  const body = (
+    <>
+      <span className="flex min-w-0 items-baseline gap-2">
+        {issue && <span className="shrink-0 font-mono text-xs text-muted-foreground">{issue.issue_key}</span>}
+        <span className="truncate text-sm font-medium group-hover:text-primary" title={issue?.title}>{issue?.title ?? 'Issue no longer available'}</span>
+      </span>
+      <span className="mt-1 flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+        <span className="flex min-w-0 flex-1 items-center gap-1.5 truncate">{children}</span>
+        <time dateTime={time} title={new Date(time).toLocaleString()} className="shrink-0 tabular-nums">{shortAge(time)}</time>
+      </span>
+    </>
+  )
+  return (
+    <li className="min-w-0">
+      {issue ? (
+        <Link to={`/issues/${issue.issue_key}`} className="group block rounded-md px-2 py-2 outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring">{body}</Link>
+      ) : <div className="px-2 py-2">{body}</div>}
+    </li>
   )
 }
 
@@ -80,7 +109,7 @@ export function DashboardPage() {
   const assigneeData = (s?.by_assignee ?? []).slice(0, 8).map((a) => ({ label: name(a.assignee_id), count: a.count }))
 
   return (
-    <div className="grid gap-6">
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-6">
       <PageHeader title="Dashboard" description="Live statistics from your issue data." />
 
       <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Dashboard filters">
@@ -174,39 +203,35 @@ export function DashboardPage() {
       )}
 
       {activity.isError ? <ErrorState error={activity.error} onRetry={() => activity.refetch()} /> : (
-        <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-4">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-2 xl:grid-cols-4">
           <ListCard title="Recent status changes" empty={!activity.data?.statusChanges.length}>
             {activity.data?.statusChanges.map((h) => (
-              <li key={h.id} className="text-sm">
-                {h.issue && <Link to={`/issues/${h.issue.issue_key}`} className="font-mono text-xs text-primary hover:underline">{h.issue.issue_key}</Link>}
-                <p className="text-muted-foreground"><span className="text-foreground">{name(h.actor_id)}</span> {describeHistory(h, name)}</p>
-                <p className="text-xs text-muted-foreground">{formatDistanceToNow(new Date(h.created_at), { addSuffix: true })}</p>
-              </li>
+              <ActivityRow key={h.id} issue={h.issue} time={h.created_at}>
+                <span className="shrink-0 font-medium text-foreground">{name(h.actor_id)}</span>
+                {h.old_value && h.new_value ? (
+                  <span className="flex min-w-0 items-center gap-1 truncate">
+                    <span className="truncate">{h.old_value}</span><ArrowRight className="size-3 shrink-0" aria-label="to" /><span className="truncate">{h.new_value}</span>
+                  </span>
+                ) : <span className="truncate">{describeHistory(h, name)}</span>}
+              </ActivityRow>
             ))}
           </ListCard>
           <ListCard title="Recent comments" empty={!activity.data?.comments.length}>
             {activity.data?.comments.map((c) => (
-              <li key={c.id} className="text-sm">
-                {c.issue && <Link to={`/issues/${c.issue.issue_key}`} className="font-mono text-xs text-primary hover:underline">{c.issue.issue_key}</Link>}
-                <p className="line-clamp-2"><span className="font-medium">{name(c.author_id)}:</span> {c.body}</p>
-                <p className="text-xs text-muted-foreground">{formatDistanceToNow(new Date(c.created_at), { addSuffix: true })}</p>
-              </li>
+              <ActivityRow key={c.id} issue={c.issue} time={c.created_at}>
+                <span className="shrink-0 font-medium text-foreground">{name(c.author_id)}:</span>
+                <span className="truncate">{c.body}</span>
+              </ActivityRow>
             ))}
           </ListCard>
           <ListCard title="Recently created" empty={!activity.data?.created.length}>
             {activity.data?.created.map((i) => (
-              <li key={i.id} className="text-sm">
-                <Link to={`/issues/${i.issue_key}`} className="block truncate hover:text-primary"><span className="font-mono text-xs text-muted-foreground">{i.issue_key}</span> {i.title}</Link>
-                <span className="mt-0.5 flex items-center gap-2"><PriorityBadge priority={i.priority} /><span className="text-xs text-muted-foreground">{formatDistanceToNow(new Date(i.created_at), { addSuffix: true })}</span></span>
-              </li>
+              <ActivityRow key={i.id} issue={i} time={i.created_at}><PriorityBadge priority={i.priority} /></ActivityRow>
             ))}
           </ListCard>
           <ListCard title="Recently updated" empty={!activity.data?.updated.length}>
             {activity.data?.updated.map((i) => (
-              <li key={i.id} className="text-sm">
-                <Link to={`/issues/${i.issue_key}`} className="block truncate hover:text-primary"><span className="font-mono text-xs text-muted-foreground">{i.issue_key}</span> {i.title}</Link>
-                <span className="mt-0.5 flex items-center gap-2"><StageBadge name={i.stage_name} color={i.stage_color} /><span className="text-xs text-muted-foreground">{formatDistanceToNow(new Date(i.updated_at), { addSuffix: true })}</span></span>
-              </li>
+              <ActivityRow key={i.id} issue={i} time={i.updated_at}><StageBadge name={i.stage_name} color={i.stage_color} /></ActivityRow>
             ))}
           </ListCard>
         </div>
